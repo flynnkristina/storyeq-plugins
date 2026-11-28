@@ -7,8 +7,9 @@ import { z } from "zod";
 import { libraryFor, type RoleName } from "./roles";
 import { instructionsFor } from "./instructions";
 import { KINDS, LIMITS, sendNote, type NoteInput } from "./team-notes";
+import { startHereNotice, waitingLine, waitingTeamNotes } from "./waiting-notes";
 
-export const VERSION = "0.4.0";
+export const VERSION = "0.5.0";
 
 const text = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }],
@@ -56,6 +57,13 @@ export function createServer(env: Env, role: RoleName, email: string) {
       const status: Record<string, unknown> = { connected: true, connection: LABEL[role], signedInAs: email, version: VERSION };
       if (role !== "team") status.privateDrive = `private/ (the private drive): ${await reach("private")}`;
       if (role === "leader") status.answersDrive = `answers/ (the answers drive): ${await reach("answers")}`;
+      if (role === "leader") {
+        try {
+          status.teamNotes = waitingLine(await waitingTeamNotes(env, lib()), env.LEADER_NAME ?? "the leader") || "No notes from the team are waiting.";
+        } catch (e) {
+          status.teamNotes = `Couldn't check for notes from the team (${(e as Error)?.message ?? "error"}).`;
+        }
+      }
       if (role === "evalbot") status.answersDrive = "answers/ (the answers drive): never opened by the eval bot";
       return status;
     }),
@@ -76,7 +84,15 @@ export function createServer(env: Env, role: RoleName, email: string) {
       description: `Read one file from the ${name}.${start}`,
       inputSchema: z.object({ path: z.string().describe("Path inside the library, e.g. skills/INDEX.md") }),
     },
-    wrap(async ({ path }: { path: string }) => lib().read(path)),
+    wrap(async ({ path }: { path: string }) => {
+      const body = await lib().read(path);
+      if (role !== "leader" || path.replace(/^\/+/, "").toLowerCase() !== "start_here.md") return body;
+      try {
+        return body + startHereNotice(await waitingTeamNotes(env, lib()), env.LEADER_NAME ?? "the leader");
+      } catch {
+        return body;
+      }
+    }),
   );
 
   server.registerTool(

@@ -10,7 +10,7 @@
     "test": "node --test test/",
     "type-check": "tsc --noEmit",
     "test:live": "esbuild test/live-drive.ts --bundle --platform=node --format=esm --alias:google-auth-library=./src/no-google-auth.js --outfile=.wrangler/live-drive.mjs --log-level=warning && node .wrangler/live-drive.mjs",
-    "test:unit": "esbuild test/team-notes.unit.ts --bundle --platform=node --format=esm --alias:google-auth-library=./src/no-google-auth.js --outfile=.wrangler/team-notes.unit.mjs --log-level=warning && node .wrangler/team-notes.unit.mjs"
+    "test:unit": "esbuild test/team-notes.unit.ts --bundle --platform=node --format=esm --alias:google-auth-library=./src/no-google-auth.js --outfile=.wrangler/team-notes.unit.mjs --log-level=warning && node .wrangler/team-notes.unit.mjs && esbuild test/waiting-notes.unit.ts --bundle --platform=node --format=esm --alias:google-auth-library=./src/no-google-auth.js --outfile=.wrangler/waiting-notes.unit.mjs --log-level=warning && node .wrangler/waiting-notes.unit.mjs"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "^1.2.4",
