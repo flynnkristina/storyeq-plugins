@@ -8,8 +8,9 @@ import { libraryFor, type RoleName } from "./roles";
 import { instructionsFor } from "./instructions";
 import { KINDS, LIMITS, sendNote, type NoteInput } from "./team-notes";
 import { startHereNotice, waitingLine, waitingTeamNotes } from "./waiting-notes";
+import { myNotes, myNotesStatus, startHereReplies, teamNotesReader } from "./replies";
 
-export const VERSION = "0.5.0";
+export const VERSION = "0.6.0";
 
 const text = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }],
@@ -64,6 +65,13 @@ export function createServer(env: Env, role: RoleName, email: string) {
           status.teamNotes = `Couldn't check for notes from the team (${(e as Error)?.message ?? "error"}).`;
         }
       }
+      if (role === "team") {
+        try {
+          status.yourNotes = myNotesStatus(await myNotes(env, teamNotesReader(env), email), env.LEADER_NAME ?? "the leader");
+        } catch (e) {
+          status.yourNotes = `Couldn't check your notes (${(e as Error)?.message ?? "error"}).`;
+        }
+      }
       if (role === "evalbot") status.answersDrive = "answers/ (the answers drive): never opened by the eval bot";
       return status;
     }),
@@ -86,9 +94,11 @@ export function createServer(env: Env, role: RoleName, email: string) {
     },
     wrap(async ({ path }: { path: string }) => {
       const body = await lib().read(path);
-      if (role !== "leader" || path.replace(/^\/+/, "").toLowerCase() !== "start_here.md") return body;
+      if (role === "evalbot" || path.replace(/^\/+/, "").toLowerCase() !== "start_here.md") return body;
+      const leader = env.LEADER_NAME ?? "the leader";
       try {
-        return body + startHereNotice(await waitingTeamNotes(env, lib()), env.LEADER_NAME ?? "the leader");
+        if (role === "leader") return body + startHereNotice(await waitingTeamNotes(env, lib()), leader);
+        return body + (await startHereReplies(await myNotes(env, teamNotesReader(env), email), email, leader, env.OAUTH_KV));
       } catch {
         return body;
       }
@@ -119,7 +129,7 @@ export function createServer(env: Env, role: RoleName, email: string) {
           `Before sending, show the team member the note (what it's about, which rule or doc, their reason) and send only after their yes. ` +
           `Put their reason in their own words, as they said it; never a summary or your own reasoning. ` +
           `Their sign-in email and the date are added automatically; don't ask for their name. ` +
-          `This is the only thing this connection can save. It can't read the note back, and it can't change or delete anything. ` +
+          `This is the only thing this connection can save. It can't read the note back, and it can't change or delete anything. When ${leader} answers, the team member is told at the start of their next library chat, and library_status lists their notes. ` +
           `For finished work, also draft (never send) the email to ${leader} they would send anyway, from their own email, and tell them it's a draft for them to send.`,
         inputSchema: z.object({
           kind: z.enum(KINDS).describe(`"rule" for a rule that doesn't fit or is missing; "work" for work ready for ${leader}'s review`),

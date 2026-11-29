@@ -172,7 +172,7 @@ export async function sendNote(
     when: `${day} ${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())} UTC`,
     next:
       input.kind === "rule"
-        ? `${leader} sees it as a card the next time they do their review cards. This connection can't open it again.`
-        : `${leader} sees it first, the next time they do their review cards or debrief. For finished work, also draft the email to ${leader} the team member would send anyway, from their own email, and leave it as a draft for them to send. Never send it yourself. This connection can't open the note again.`,
+        ? `${leader} sees it as a card the next time they do their review cards. When ${leader} answers, the team member is told at the start of their next library chat. This connection can't open the note again.`
+        : `${leader} sees it first, the next time they do their review cards or debrief. For finished work, also draft the email to ${leader} the team member would send anyway, from their own email, and leave it as a draft for them to send. Never send it yourself. When ${leader} has seen it, the team member is told at the start of their next library chat. This connection can't open the note again.`,
   };
 }
