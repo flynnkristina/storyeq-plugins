@@ -1,13 +1,15 @@
 // Telling the leader that team notes are waiting.
 //
-// Notes sent with "send this to <leader>" land in the private drive's notes folder. Until now the
-// leader only found out when they ran their cards or debrief. This counts the notes nobody has
-// answered yet (a note is answered once its first line starts "Answered:", which the cards and
-// debrief skills add), so the leader's own Claude can say so at the start of a chat.
+// Notes sent with send_note_to_leader land in the private drive's notes folder. This counts the
+// notes nobody has answered yet (a note is answered once its first line starts "Answered:", which
+// the cards and debrief skills add), so the leader's own Claude can say so at the start of a chat.
+// Answered notes stay in the folder; scanNotes (in replies.ts) remembers which ones are answered,
+// so every waiting note is counted however many answered ones there are, without reading them all.
 //
 // Read only. It never changes, moves or deletes a note, and it only runs on the leader's address.
 
-import { notesFolder } from "./team-notes";
+import { scanNotes } from "./replies";
+import type { Counter } from "./team-notes";
 
 export type NotesLister = {
   list(path: string): Promise<{ path: string; type: string }[]>;
@@ -16,38 +18,16 @@ export type NotesLister = {
 
 export type Waiting = { count: number; oldest?: string; checked: number; more: boolean };
 
-const MAX_CHECKED = 30;
-
-const isAnswered = (body: string) => {
-  const first = body.replace(/^﻿/, "").split(/\r?\n/).find((l) => l.trim() !== "");
-  return !!first && /^\s*answered:/i.test(first);
-};
-
-export async function waitingTeamNotes(env: Env, lib: NotesLister): Promise<Waiting> {
-  const folder = `private/${notesFolder(env).join("/")}`;
-  let entries: { path: string; type: string }[];
-  try {
-    entries = await lib.list(folder);
-  } catch (e) {
-    // No folder yet means no team note has ever been sent.
-    if (/No folder at/i.test((e as Error)?.message ?? "")) return { count: 0, checked: 0, more: false };
-    throw e;
-  }
-  const notes = entries
-    .filter((e) => e.type === "file" && e.path.toLowerCase().endsWith(".md"))
-    .map((e) => e.path)
-    .sort()
-    .reverse();
-  const toCheck = notes.slice(0, MAX_CHECKED);
+export async function waitingTeamNotes(env: Env, lib: NotesLister, store: Pick<Counter, "get" | "put"> | undefined = env.OAUTH_KV): Promise<Waiting> {
+  const scan = await scanNotes(env, lib, store);
   let count = 0;
   let oldest: string | undefined;
-  for (const path of toCheck) {
-    if (isAnswered(await lib.read(path))) continue;
+  for (const { note } of scan.notes) {
+    if (note.answered) continue;
     count++;
-    const day = path.split("/").pop()!.match(/^(\d{4}-\d{2}-\d{2})/)?.[1];
-    if (day && (!oldest || day < oldest)) oldest = day;
+    if (note.sent && (!oldest || note.sent < oldest)) oldest = note.sent;
   }
-  return { count, oldest, checked: toCheck.length, more: notes.length > MAX_CHECKED };
+  return { count, oldest, checked: scan.notes.length, more: scan.unchecked > 0 };
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

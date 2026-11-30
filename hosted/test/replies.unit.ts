@@ -92,6 +92,35 @@ async function main() {
     assert.ok(threw, "a failed check is an error, never 'no notes'");
     ok("no folder means no notes; a Drive error is an error");
   }
+  {
+    // More than 30 notes in all. Ana's note is the oldest, and Marc answers it after 35 newer
+    // notes (all answered) have arrived. Her reply must still reach her.
+    const many: Record<string, string> = {};
+    for (let i = 0; i < 35; i++) many[`2026-11-2${i % 3}_${String(100000 + i)}_rule_m${i}.md`] = answer(note("ben@team.example", "2026-11-20", `Ben's note ${i}`), "2026-11-25");
+    const old = "2026-11-02_090000_rule_old.md";
+    many[old] = note("ana@team.example", "2026-11-02", "Old sponsor question");
+    const lib = fakeLib(many);
+    const store = fakeStore();
+    let r = await myNotes(env, lib, "ana@team.example", store);
+    assert.ok(lib.reads.length <= 30, "at most 30 Drive reads in one look");
+    if (r.more) r = await myNotes(env, lib, "ana@team.example", store);
+    assert.equal(r.notes.length, 1);
+    assert.match(noteLine(r.notes[0], "Marc"), /waiting for Marc/);
+    many[old] = answer(many[old], "2026-11-29", "Marc says the sponsor can open.");
+    lib.reads.length = 0;
+    r = await myNotes(env, lib, "ana@team.example", store);
+    assert.ok(!r.more);
+    assert.deepEqual(lib.reads, [`private/inbox/team/${old}`], "only the note not yet known to be answered is read");
+    const told = await startHereReplies(r, "ana@team.example", "Marc", store);
+    assert.match(told, /Marc says the sponsor can open/);
+    assert.doesNotMatch(told, /Ben/);
+    lib.reads.length = 0;
+    const later = await myNotes(env, lib, "ana@team.example", store);
+    assert.equal(lib.reads.length, 0, "once answered, it isn't read again");
+    assert.match(JSON.stringify(myNotesStatus(later, "Marc")), /Marc says the sponsor can open/, "status still lists the answered note");
+    assert.doesNotMatch(JSON.stringify(myNotesStatus(later, "Marc")), /Ben/);
+    ok("over 30 notes: a reply to an old note still reaches its sender, and status keeps listing it");
+  }
   console.log("\nall replies checks passed");
 }
 
