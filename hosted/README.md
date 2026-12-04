@@ -6,7 +6,7 @@ custom connector:
 
 | Address | Who can sign in | What it can do | Google key it uses |
 |---|---|---|---|
-| `/team` (`TEAM_PATH`) | anyone at `TEAM_DOMAINS`, plus `TEAM_EMAILS`, plus the leader | read and search the library; the one thing it saves is a new note on the leader's rules in their private inbox (`send_note_to_leader`) | the reader for reading; `NOTES_KEY` (or the eval bot's) for notes only |
+| `/team` (`TEAM_PATH`) | anyone at `TEAM_DOMAINS`, plus `TEAM_EMAILS`, plus the leader | read and search the library; the one thing it saves is a new note in the leader's private inbox (`send_note_to_leader`) | the reader for reading; `NOTES_KEY` (or the eval bot's) for notes only |
 | leader (`LEADER_PATH`) | only `LEADER_EMAILS` | read and write the library, `private/` and `answers/` | the writer |
 | `/evalbot` (`EVALBOT_PATH`) | only `LEADER_EMAILS` | read the library, read and write `private/`; never `answers/` | the eval bot |
 
@@ -56,19 +56,20 @@ The Drive code is the plugin's own (`../connector/src/library.js`, `backends/spl
 
 Wrangler 4.86+ (the one installed with Homebrew works; the npm one needs Node 22).
 
-## A note on the leader's rules (team address only)
+## Sending a note to the leader (team address only)
 
-`send_note_to_leader` (`src/team-notes.ts`) sends a note on the leader's rules, of two kinds:
-`rule` (a rule doesn't fit, was gone against for a reason, or is missing, or a call came up that no
-rule covers) and `edits` (the leader's before and after on someone's work, so a skill learns). It
-adds one new note to `NOTES_FOLDER` (default `inbox/team`) on the private drive: what it's about,
+`send_note_to_leader` (`src/team-notes.ts`) is what "send this to [leader]" means. Three kinds:
+`work` (a piece of work ready for the leader's review, with a hand-over and a link), `rule` (a rule
+doesn't fit, was gone against for a reason, or is missing, or a call came up that no rule covers)
+and `edits` (the leader's before and after on someone's work, so a skill learns). It adds one new
+note to `NOTES_FOLDER` (default `inbox/team`) on the private drive: what it's about,
 which rule or doc, the team member's reason in their own words, the before and after for `edits`,
 and an optional https link. The sender's email and the time come from the sign-in, never from what
 Claude sends.
 
-**Finished work for the leader's review never goes through it.** "Send this to [leader]" means
-review: Claude writes a hand-over, and the team member posts it as a comment tagging the leader in
-the doc, or sends an email draft Claude leaves for them. A `work` kind is refused with that answer.
+**Never an email.** All three kinds reach the leader in their review cards, and the sender is told
+when the leader has answered. Nothing tells Claude to draft an email to the leader as well
+(decided 2026-12-03; 0.7.0 as first drafted refused `work`, and that was reversed before merge).
 
 - **It only creates.** The note's file name is made by the Worker (date, time, kind, a random part;
   no one's name), it refuses if that name exists, and the file has no update or delete call.

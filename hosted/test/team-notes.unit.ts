@@ -127,17 +127,19 @@ const fr = await sendNote(env, "sam@example.com", good, { drive: fakeDrive().dri
 assert.equal(fr.sent, true);
 ok("a counter failure after saving still reports the note as sent (no duplicate on retry)");
 
-// Finished work is not a note: it goes for review, never through this tool
-assert.deepEqual([...KINDS], ["rule", "edits"]);
-await refused(
-  () => sendNote(env, "sam@example.com", { kind: "work" as any, about: "Agenda ready", reason: "Ready for your look." }, { drive: fakeDrive().drive, counter: fakeCounter(), now, random: "w" }),
-  "a work note",
-  /^Finished work isn't a note on Marc's rules\. Send it for review instead: the skill's hand-over, a comment tagging Marc in the doc, or an email draft they send themselves\./,
-);
-await refused(() => checkInput({ ...good, kind: "review" as any }, "Marc"), "any other kind", /Send it for review instead/);
+// Work for review is a note too (decided 2026-12-03), and no reply ever says to draft an email
+assert.deepEqual([...KINDS], ["work", "rule", "edits"]);
+const wd = fakeDrive();
+const wr = await sendNote(env, "sam@example.com", { kind: "work", about: "Agenda ready", reason: "Spring summit agenda: two panels changed since you looked. Need your OK on the opener by Friday.", link: "https://docs.google.com/document/d/abc" }, { drive: wd.drive, counter: fakeCounter(), now, random: "w" });
+assert.equal(wr.savedAs, "private/inbox/team/2026-11-30_160509_work_w.md");
+assert.match(wr.next, /review cards or debrief/);
+assert.match(wr.next, /Never email or message Marc/);
+assert.doesNotMatch(wr.next, /draft/i);
+assert.ok(formatNote(checkInput({ kind: "work", about: "Agenda ready", reason: "x" }, "Marc"), "sam@example.com", now, "Marc", "w2").content.includes("- **Kind:** Work ready for review\n"), "exact work label");
+await refused(() => checkInput({ ...good, kind: "review" as any }, "Marc"), "any other kind", /kind is "work"/);
 const rr = await sendNote(env, "sam@example.com", good, { drive: fakeDrive().drive, counter: fakeCounter(), now, random: "n" });
 assert.doesNotMatch(rr.next, /email|draft/i);
-ok("a work kind (or any other) is refused with the review way; the reply never says to draft an email");
+ok("work notes are accepted with the exact label; unknown kinds are refused; no reply says to draft an email");
 
 // Rule notes carry the exact rule label
 assert.ok(content.includes("- **Kind:** Rule feedback (a rule that doesn't fit or was gone against, a missing rule, or a call no rule covers)"));

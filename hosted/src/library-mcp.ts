@@ -30,7 +30,7 @@ const wrap =
   };
 
 const LABEL: Record<RoleName, string> = {
-  team: "the team's library (read-only, plus sending notes on the leader's rules)",
+  team: "the team's library (read-only, plus sending notes to the leader)",
   leader: "the leader's library",
   evalbot: "the eval bot's library connection",
 };
@@ -44,7 +44,7 @@ export function createServer(env: Env, role: RoleName, email: string) {
   const who = env.LEADER_NAME ?? "the leader";
   const start =
     (role === "evalbot" ? "" : ` Before any work that uses the ${name}, read START_HERE.md first (or, if it's missing, ALWAYS.md then skills/INDEX.md).`) +
-    (role === "team" ? ` A note on ${who}'s rules is the send_note_to_leader tool. Work for ${who}'s review never goes through it. Never email ${who} yourself.` : "");
+    (role === "team" ? ` "Send this to ${who}" means the send_note_to_leader tool, never an email.` : "");
 
   server.registerTool(
     "library_status",
@@ -124,12 +124,11 @@ export function createServer(env: Env, role: RoleName, email: string) {
       "send_note_to_leader",
       {
         description:
-          `A note on ${leader}'s rules: it adds a short note to ${leader}'s private inbox. Two kinds: ` +
+          `This tool is what "send this to ${leader}" means: it adds a short note to ${leader}'s private inbox, which ${leader} works through in their review cards. Three kinds: ` +
+          `"work" when a piece of work is ready for ${leader}'s review (put the hand-over in the reason: what it is, what's new since ${leader} last looked, what's needed and by when, anything not settled; and the link); ` +
           `"rule" when one of ${leader}'s rules in the ${name} doesn't fit a case, was gone against for a reason, or is missing, or when a call came up that no rule covers and it's ${leader}'s to make; ` +
           `"edits" for ${leader}'s before and after on the team member's work, so a skill can learn from it. ` +
-          `It is NOT for finished work: work for ${leader}'s review goes the review way (the skill's hand-over, a comment tagging ${leader} in the doc, or an email draft they send themselves), never through this tool. ` +
-          `If it's unclear which they mean, ask one line: "Your work for ${leader} to review, or a note on one of ${leader}'s rules?" ` +
-          `Offer a note once, in one line, after first checking whether they need ${leader}'s answer today (if they do, they message ${leader} directly; the note can follow). ` +
+          `Offer a "rule" or "edits" note once, in one line, after first checking whether they need ${leader}'s answer today (if they do, they message ${leader} directly; the note can follow). ` +
           `Before sending, show the team member the note (what it's about, which rule or doc, their reason) and send only after their yes. ` +
           `Put their reason in their own words, as they said it; never a summary or your own reasoning. ` +
           `Their sign-in email and the date are added automatically; don't ask for their name. ` +
@@ -139,7 +138,7 @@ export function createServer(env: Env, role: RoleName, email: string) {
           kind: z
             .string()
             .describe(
-              `"rule" for a rule that doesn't fit or was gone against, a missing rule, or a call no rule covers; "edits" for ${leader}'s before and after on their work. Finished work is refused: it goes for review instead.`,
+              `"work" for work ready for ${leader}'s review; "rule" for a rule that doesn't fit or was gone against, a missing rule, or a call no rule covers; "edits" for ${leader}'s before and after on their work.`,
             ),
           about: z.string().max(LIMITS.about).describe("What it's about, in a few words, e.g. Sponsor on the opening panel"),
           ruleOrDoc: z.string().max(LIMITS.target).optional().describe("Which rule or doc, e.g. S01 in judgments/agenda/CP07_Sponsor_Placement.md, or the agenda's name"),
@@ -152,7 +151,7 @@ export function createServer(env: Env, role: RoleName, email: string) {
           link: z.string().max(LIMITS.link).optional().describe("A link to the doc, if there is one (https only)"),
         }),
       },
-      // kind is checked in sendNote, so a "work" note gets a plain answer instead of a schema error.
+      // kind is checked in sendNote, so an unknown kind gets a plain answer instead of a schema error.
       wrap(async (args: Omit<NoteInput, "kind"> & { kind: string }) => sendNote(env, email, args as NoteInput)),
     );
     return server;

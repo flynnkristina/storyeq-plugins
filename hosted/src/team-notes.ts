@@ -1,12 +1,13 @@
-// A note on the leader's rules: the one thing the team's address can save.
+// "Send this to <leader>": a note to the leader, the one thing the team's address can save.
 //
-// Two kinds. "rule": one of the leader's rules doesn't fit a case, was gone against for a reason,
-// or is missing, or a call came up that no rule covers and that is the leader's to make. "edits":
-// the leader's before and after on a team member's work, so a skill can learn from it. Finished
-// work for the leader to look at is NOT a note: it goes the review way (a hand-over, a comment
-// tagging the leader in the doc, or an email draft the team member sends), never through here.
+// Three kinds. "work": a piece of work is ready for the leader's review; the note carries the
+// hand-over and the link. "rule": one of the leader's rules doesn't fit a case, was gone against
+// for a reason, or is missing, or a call came up that no rule covers and that is the leader's to
+// make. "edits": the leader's before and after on a team member's work, so a skill can learn from
+// it. All three reach the leader in their review cards; the sender is told when they've answered.
+// Never an email (decided 2026-12-03).
 //
-// Claude offers the note; the team member says yes. This module adds it as a NEW note in one
+// For "rule" and "edits", Claude offers the note; the team member says yes. This module adds it as a NEW note in one
 // folder of the leader's private drive, stamped with the sender's sign-in email and the time,
 // both taken from the sign-in, never from what Claude sends.
 //
@@ -24,13 +25,17 @@ import { DriveBackend } from "../../connector/src/backends/drive.js";
 import { ServiceAccountClient, parseKey } from "./google-client";
 
 export const LIMITS = { about: 200, target: 300, link: 500, reason: 4000, beforeAndAfter: 12000, perDay: 20 } as const;
-export const KINDS = ["rule", "edits"] as const;
+export const KINDS = ["work", "rule", "edits"] as const;
 export type Kind = (typeof KINDS)[number];
 
 export type NoteInput = { kind: Kind; about: string; ruleOrDoc?: string; reason: string; beforeAndAfter?: string; link?: string };
 
 export const kindLabel = (kind: Kind, leader: string) =>
-  kind === "rule" ? "Rule feedback (a rule that doesn't fit or was gone against, a missing rule, or a call no rule covers)" : `${leader}'s before and after`;
+  kind === "work"
+    ? "Work ready for review"
+    : kind === "rule"
+      ? "Rule feedback (a rule that doesn't fit or was gone against, a missing rule, or a call no rule covers)"
+      : `${leader}'s before and after`;
 
 const SCOPE_WRITE = "https://www.googleapis.com/auth/drive";
 
@@ -56,10 +61,7 @@ const block = (s: string) =>
 
 export function checkInput(raw: NoteInput, leader = "the leader"): NoteInput {
   if (!KINDS.includes(raw.kind)) {
-    throw new Error(
-      `Finished work isn't a note on ${leader}'s rules. Send it for review instead: the skill's hand-over, a comment tagging ${leader} in the doc, or an email draft they send themselves. ` +
-        `A note's kind is "rule" or "edits". Nothing was sent.`,
-    );
+    throw new Error(`A note's kind is "work" (work for ${leader}'s review), "rule" (a point on one of ${leader}'s rules) or "edits" (${leader}'s before and after). Nothing was sent.`);
   }
   const about = oneLine(raw.about, LIMITS.about);
   if (about.length < 3) throw new Error("Say in a few words what the note is about. Nothing was sent.");
@@ -187,6 +189,9 @@ export async function sendNote(
     savedAs: `private/${path}`,
     from: email,
     when: `${day} ${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())} UTC`,
-    next: `${leader} sees it as a card the next time they do their review cards. When ${leader} answers, the team member is told at the start of their next library chat. This connection can't open the note again.`,
+    next:
+      input.kind === "work"
+        ? `${leader} sees it first, the next time they do their review cards or debrief, and reviews the work where it lives. When ${leader} has seen it, the team member is told at the start of their next library chat, with anything ${leader} wants passed back. This connection can't open the note again. Never email or message ${leader} about it as well.`
+        : `${leader} sees it the next time they do their review cards. When ${leader} answers, the team member is told at the start of their next library chat. This connection can't open the note again.`,
   };
 }
