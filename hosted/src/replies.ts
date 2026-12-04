@@ -1,6 +1,6 @@
 // Telling a team member what the leader said about their note.
 //
-// A note sent with "send this to <leader>" is answered once its first line starts "Answered:"
+// A note sent with send_note_to_leader is answered once its first line starts "Answered:"
 // (the leader's cards and debrief skills add it). The line after it can be "Reply to the sender:"
 // followed by what the leader agreed the sender may hear. This finds the caller's own answered
 // notes, so their Claude can tell them at the start of a chat, and library_status can list them.
@@ -10,16 +10,24 @@
 //     from the sender's sign-in, is exactly the caller's sign-in;
 //   - show what a note says: it returns the note's "what it's about" line (the sender's own words),
 //     the dates and the reply line. Never the leader's private reasons, never the rest of the note;
-//   - change anything: it only lists and reads. Which replies were already shown is kept in the
-//     worker's own store, not in the leader's drive.
+//   - change anything: it only lists and reads. Which replies were already shown, and which notes
+//     are already answered, is kept in the worker's own store, not in the leader's drive.
+//
+// Answered notes stay in the folder, so it only grows. Reading every note on every chat start would
+// cost two Drive calls a note, and reading only the newest few let older notes drop out of sight.
+// So once a note is seen answered, the few facts needed here (sender, what it's about, the dates
+// and the reply) are kept in the worker's store and that note isn't read again. Each look reads only
+// notes not yet known to be answered, newest first, at most MAX_READS of them; any left over are
+// read on the next look. scanNotes is shared with the leader's "notes waiting" count.
 
 import { DriveBackend } from "../../connector/src/backends/drive.js";
 import { ServiceAccountClient, parseKey } from "./google-client";
 import { notesFolder, type Counter } from "./team-notes";
 import type { NotesLister } from "./waiting-notes";
 
-const MAX_CHECKED = 30;
+const MAX_READS = 30;
 const TOLD_DAYS = 120;
+const INDEX_DAYS = 30;
 
 export type MyNote = {
   file: string;
@@ -56,15 +64,22 @@ export function parseNote(body: string, file: string): { from?: string; note: My
   return { from, note: { file, sent, about, answered, reply } };
 }
 
-export async function myNotes(env: Env, lib: NotesLister, email: string): Promise<{ notes: MyNote[]; more: boolean }> {
-  const me = (email ?? "").trim().toLowerCase();
-  if (!me || (me.match(/@/g) ?? []).length !== 1) throw new Error("Couldn't tell who is signed in.");
+type Settled = { from?: string; sent?: string; about: string; answered: string; reply?: string };
+export type Scan = { notes: { from?: string; note: MyNote }[]; unchecked: number };
+type Store = Pick<Counter, "get" | "put">;
+
+const indexKey = (folder: string) => `answered-notes:v1:${folder}`;
+const own = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+
+// Every note in the folder, newest first: answered ones from the store where known, the rest read.
+export async function scanNotes(env: Env, lib: NotesLister, store?: Store): Promise<Scan> {
   const folder = `private/${notesFolder(env).join("/")}`;
   let entries: { path: string; type: string }[];
   try {
     entries = await lib.list(folder);
   } catch (e) {
-    if (/No folder at/i.test((e as Error)?.message ?? "")) return { notes: [], more: false };
+    // No folder yet means no team note has ever been sent.
+    if (/No folder at/i.test((e as Error)?.message ?? "")) return { notes: [], unchecked: 0 };
     throw e;
   }
   const paths = entries
@@ -72,13 +87,59 @@ export async function myNotes(env: Env, lib: NotesLister, email: string): Promis
     .map((e) => e.path)
     .sort()
     .reverse();
-  const notes: MyNote[] = [];
-  for (const path of paths.slice(0, MAX_CHECKED)) {
-    const file = path.split("/").pop()!;
-    const { from, note } = parseNote(await lib.read(path), file);
-    if (from === me) notes.push(note);
+
+  let index: Record<string, Settled> = {};
+  if (store) {
+    try {
+      const saved = JSON.parse((await store.get(indexKey(folder))) ?? "{}");
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) index = saved;
+    } catch {
+      // A store that can't be read only means more notes are read this time.
+    }
   }
-  return { notes, more: paths.length > MAX_CHECKED };
+
+  const notes: Scan["notes"] = [];
+  const kept: Record<string, Settled> = {};
+  let reads = 0;
+  let unchecked = 0;
+  let added = false;
+  for (const path of paths) {
+    const file = path.split("/").pop()!;
+    const known = own(index, file) ? index[file] : undefined;
+    if (known && typeof known.answered === "string" && typeof known.about === "string") {
+      kept[file] = known;
+      notes.push({ from: known.from, note: { file, sent: known.sent, about: known.about, answered: known.answered, reply: known.reply } });
+      continue;
+    }
+    if (reads >= MAX_READS) {
+      unchecked++;
+      continue;
+    }
+    reads++;
+    const parsed = parseNote(await lib.read(path), file);
+    notes.push(parsed);
+    if (parsed.note.answered) {
+      const { sent, about, answered, reply } = parsed.note;
+      kept[file] = { from: parsed.from, sent, about, answered, reply };
+      added = true;
+    }
+  }
+  const dropped = Object.keys(index).some((f) => !own(kept, f));
+  if (store && (added || dropped)) {
+    try {
+      await store.put(indexKey(folder), JSON.stringify(kept), { expirationTtl: INDEX_DAYS * 24 * 60 * 60 });
+    } catch {
+      // Not remembering only means those notes are read again next time.
+    }
+  }
+  return { notes, unchecked };
+}
+
+export async function myNotes(env: Env, lib: NotesLister, email: string, store: Store | undefined = env.OAUTH_KV): Promise<{ notes: MyNote[]; more: boolean }> {
+  const me = (email ?? "").trim().toLowerCase();
+  if (!me || (me.match(/@/g) ?? []).length !== 1) throw new Error("Couldn't tell who is signed in.");
+  const scan = await scanNotes(env, lib, store);
+  return { notes: scan.notes.filter((n) => n.from === me).map((n) => n.note), more: scan.unchecked > 0 };
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -101,9 +162,10 @@ export function noteLine(n: MyNote, leader: string): string {
 
 // For library_status: every note of theirs that was checked, waiting or answered.
 export function myNotesStatus(r: { notes: MyNote[]; more: boolean }, leader: string): string[] | string {
-  if (!r.notes.length) return `You have no notes to ${leader} in the newest ${MAX_CHECKED}.`;
+  const more = `Some older notes from the team weren't checked this time; they're checked on the next look.`;
+  if (!r.notes.length) return r.more ? `You have no notes to ${leader} among the ones checked. ${more}` : `You have no notes to ${leader}.`;
   const lines = r.notes.map((n) => noteLine(n, leader));
-  if (r.more) lines.push(`Only the newest ${MAX_CHECKED} notes from the whole team were checked.`);
+  if (r.more) lines.push(more);
   return lines;
 }
 

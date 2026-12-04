@@ -6,11 +6,11 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { libraryFor, type RoleName } from "./roles";
 import { instructionsFor } from "./instructions";
-import { KINDS, LIMITS, sendNote, type NoteInput } from "./team-notes";
+import { LIMITS, sendNote, type NoteInput } from "./team-notes";
 import { startHereNotice, waitingLine, waitingTeamNotes } from "./waiting-notes";
 import { myNotes, myNotesStatus, startHereReplies, teamNotesReader } from "./replies";
 
-export const VERSION = "0.6.0";
+export const VERSION = "0.7.0";
 
 const text = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }],
@@ -41,9 +41,10 @@ export function createServer(env: Env, role: RoleName, email: string) {
   const lib = () => libraryFor(env, role);
   // Claude's chat doesn't pass a custom connection's own instructions to the model (tested
   // 2026-11-23), but it always reads tool descriptions, so the pointer rides there too.
+  const who = env.LEADER_NAME ?? "the leader";
   const start =
     (role === "evalbot" ? "" : ` Before any work that uses the ${name}, read START_HERE.md first (or, if it's missing, ALWAYS.md then skills/INDEX.md).`) +
-    (role === "team" ? ` "Send this to ${env.LEADER_NAME ?? "the leader"}" means the send_note_to_leader tool, never an email.` : "");
+    (role === "team" ? ` "Send this to ${who}" means the send_note_to_leader tool, never an email.` : "");
 
   server.registerTool(
     "library_status",
@@ -123,23 +124,35 @@ export function createServer(env: Env, role: RoleName, email: string) {
       "send_note_to_leader",
       {
         description:
-          `This tool is what "send this to ${leader}" means: it adds a short note to ${leader}'s private inbox. ` +
-          `When a team member says "send this to ${leader}", use this tool. Never send an email, message or invite to ${leader} for it, from any email or other connector, even if one is connected. ` +
-          `Use it too when a team member says a rule in the ${name} is wrong, doesn't fit a case, or is missing, or says a piece of work is ready for ${leader}'s review. ` +
+          `This tool is what "send this to ${leader}" means: it adds a short note to ${leader}'s private inbox, which ${leader} works through in their review cards. Three kinds: ` +
+          `"work" when a piece of work is ready for ${leader}'s review (put the hand-over in the reason: what it is, what's new since ${leader} last looked, what's needed and by when, anything not settled; and the link); ` +
+          `"rule" when one of ${leader}'s rules in the ${name} doesn't fit a case, was gone against for a reason, or is missing, or when a call came up that no rule covers and it's ${leader}'s to make; ` +
+          `"edits" for ${leader}'s before and after on the team member's work, so a skill can learn from it. ` +
+          `Offer a "rule" or "edits" note once, in one line, after first checking whether they need ${leader}'s answer today (if they do, they message ${leader} directly; the note can follow). ` +
           `Before sending, show the team member the note (what it's about, which rule or doc, their reason) and send only after their yes. ` +
           `Put their reason in their own words, as they said it; never a summary or your own reasoning. ` +
           `Their sign-in email and the date are added automatically; don't ask for their name. ` +
           `This is the only thing this connection can save. It can't read the note back, and it can't change or delete anything. When ${leader} answers, the team member is told at the start of their next library chat, and library_status lists their notes. ` +
-          `For finished work, also draft (never send) the email to ${leader} they would send anyway, from their own email, and tell them it's a draft for them to send.`,
+          `Never send an email, message or invite to ${leader} yourself, from any email or other connector, even if one is connected.`,
         inputSchema: z.object({
-          kind: z.enum(KINDS).describe(`"rule" for a rule that doesn't fit or is missing; "work" for work ready for ${leader}'s review`),
+          kind: z
+            .string()
+            .describe(
+              `"work" for work ready for ${leader}'s review; "rule" for a rule that doesn't fit or was gone against, a missing rule, or a call no rule covers; "edits" for ${leader}'s before and after on their work.`,
+            ),
           about: z.string().max(LIMITS.about).describe("What it's about, in a few words, e.g. Sponsor on the opening panel"),
           ruleOrDoc: z.string().max(LIMITS.target).optional().describe("Which rule or doc, e.g. S01 in judgments/agenda/CP07_Sponsor_Placement.md, or the agenda's name"),
           reason: z.string().max(LIMITS.reason).describe("The team member's reason, in their own words"),
+          beforeAndAfter: z
+            .string()
+            .max(LIMITS.beforeAndAfter)
+            .optional()
+            .describe(`Only for "edits", and needed there: ${leader}'s before and after, each pair as it is (what they wrote, then what ${leader} changed it to)`),
           link: z.string().max(LIMITS.link).optional().describe("A link to the doc, if there is one (https only)"),
         }),
       },
-      wrap(async (args: NoteInput) => sendNote(env, email, args)),
+      // kind is checked in sendNote, so an unknown kind gets a plain answer instead of a schema error.
+      wrap(async (args: Omit<NoteInput, "kind"> & { kind: string }) => sendNote(env, email, args as NoteInput)),
     );
     return server;
   }

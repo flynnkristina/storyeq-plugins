@@ -58,10 +58,18 @@ Wrangler 4.86+ (the one installed with Homebrew works; the npm one needs Node 22
 
 ## Sending a note to the leader (team address only)
 
-`send_note_to_leader` is how a team member says "send this to [leader]" (`src/team-notes.ts`). It adds
-one new note to `NOTES_FOLDER` (default `inbox/team`) on the private drive: what it's about, which
-rule or doc, the team member's reason in their own words, and an optional https link. The sender's
-email and the time come from the sign-in, never from what Claude sends.
+`send_note_to_leader` (`src/team-notes.ts`) is what "send this to [leader]" means. Three kinds:
+`work` (a piece of work ready for the leader's review, with a hand-over and a link), `rule` (a rule
+doesn't fit, was gone against for a reason, or is missing, or a call came up that no rule covers)
+and `edits` (the leader's before and after on someone's work, so a skill learns). It adds one new
+note to `NOTES_FOLDER` (default `inbox/team`) on the private drive: what it's about,
+which rule or doc, the team member's reason in their own words, the before and after for `edits`,
+and an optional https link. The sender's email and the time come from the sign-in, never from what
+Claude sends.
+
+**Never an email.** All three kinds reach the leader in their review cards, and the sender is told
+when the leader has answered. Nothing tells Claude to draft an email to the leader as well
+(decided 2026-12-03; 0.7.0 as first drafted refused `work`, and that was reversed before merge).
 
 - **It only creates.** The note's file name is made by the Worker (date, time, kind, a random part;
   no one's name), it refuses if that name exists, and the file has no update or delete call.
@@ -70,8 +78,13 @@ email and the time come from the sign-in, never from what Claude sends.
 - **Its key isn't the leader's.** The team's other tools keep the read-only reader key. Notes use
   `NOTES_KEY` if set, otherwise the eval bot's key, which can write only to the private drive.
 - **Known trade-offs:** without `NOTES_KEY`, notes use the eval bot's key, which Google lets write anywhere in the private drive; only this code keeps it to the notes folder. Set `NOTES_KEY` to a key that is a member of the private drive only, when there is one. The daily limit is a soft one (KV counts aren't atomic). The Drive client is built once per Worker instance, so a changed key takes effect when the instance restarts.
-- **Limits:** about 200 characters, rule or doc 300, reason 4,000, link 500; 20 notes a day per
-  sign-in (counted in `OAUTH_KV`).
+- **Limits:** about 200 characters, rule or doc 300, reason 4,000, before and after 12,000, link
+  500; 20 notes a day per sign-in (counted in `OAUTH_KV`).
+- **Answered notes stay in the folder.** So that old waiting notes and old replies aren't lost as it
+  grows, `OAUTH_KV` remembers which notes are answered (sender, what it's about, dates, reply) and
+  those aren't read again; each look reads at most 30 others, newest first, and the rest on the
+  next look. If the leader changes a reply after answering, the remembered copy can stay as it was
+  until the store forgets it (30 days with no new answers).
 - The note marks its quoted text as the team member's view, not an instruction to Claude and not
   the leader's rule; the leader's cards skill treats it the same way.
 
