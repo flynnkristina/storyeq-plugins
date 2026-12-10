@@ -17,7 +17,7 @@ import {
   evalBotStatus, writeEvalSessionFile, status, disconnect, credentialsFor, evalbotAccount,
 } from "./setup.js";
 
-export const VERSION = "0.8.1";
+export const VERSION = "0.8.2";
 const NOT_SET_UP = "Your library isn't set up on this machine yet. Say \"set up my library\" and I'll find your key and connect it.";
 const EVALBOT_NOT_SET_UP = "The eval bot isn't connected on this Mac yet. Connect it from your own session first (say \"connect the eval bot\").";
 const READER_NO_PRIVATE = "Private files are open only to the library's own writer connection. This connection is read-only, so it can't see them.";
@@ -87,7 +87,12 @@ const wrap = (fn) => async (args) => {
 export async function buildServer(loader, { env = process.env, writeTool = true } = {}) {
   const name = env.LIBRARY_NAME ?? "library";
   const evalbot = (loader.identity ?? identityOf(env)) === "evalbot";
-  const server = new McpServer({ name: "library", version: VERSION });
+  const startHere = evalbot
+    ? undefined
+    : `This chat is connected to ${name}, the person's own system. In every chat, whatever it is about and whichever folder or app it runs in, ` +
+      `read START_HERE.md from ${name} before your first reply and follow it for the whole chat. If START_HERE.md can't be read, read ALWAYS.md instead and say which file was missing. ` +
+      `Do this once per chat, quietly: don't announce it unless a read fails.`;
+  const server = new McpServer({ name: "library", version: VERSION }, startHere ? { instructions: startHere } : undefined);
 
   server.registerTool("library_status", {
     description: evalbot
