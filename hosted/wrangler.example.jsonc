@@ -18,6 +18,8 @@
     "LEADER_PATH": "/leader",
     "EVALBOT_PATH": "/evalbot",
     "LEADER_EMAILS": "leader@example.com",
+    // Who may use the eval bot address. Empty = LEADER_EMAILS only.
+    "EVALBOT_EMAILS": "",
     "TEAM_DOMAINS": "example.com",
     "TEAM_EMAILS": "",
     "MAIN_DRIVE_ID": "<main Shared Drive id>",
