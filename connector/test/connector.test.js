@@ -90,3 +90,15 @@ test("over MCP: the reader never sees the write tool", async () => {
     await writer.close();
   }
 });
+
+test("every chat is told to read START_HERE.md first", async () => {
+  const client = await connect(await makeLibrary(), "reader");
+  try {
+    const said = client.getInstructions() ?? "";
+    assert.match(said, /START_HERE\.md/);
+    assert.match(said, /before your first reply/);
+    assert.match(said, /ALWAYS\.md/);
+  } finally {
+    await client.close();
+  }
+});
