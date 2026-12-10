@@ -8,7 +8,7 @@ custom connector:
 |---|---|---|---|
 | `/team` (`TEAM_PATH`) | anyone at `TEAM_DOMAINS`, plus `TEAM_EMAILS`, plus the leader | read and search the library; the one thing it saves is a new note in the leader's private inbox (`send_note_to_leader`) | the reader for reading; `NOTES_KEY` (or the eval bot's) for notes only |
 | leader (`LEADER_PATH`) | only `LEADER_EMAILS` | read and write the library, `private/` and `answers/` | the writer |
-| `/evalbot` (`EVALBOT_PATH`) | only `LEADER_EMAILS` | read the library, read and write `private/`; never `answers/` | the eval bot |
+| `/evalbot` (`EVALBOT_PATH`) | `EVALBOT_EMAILS` if set (so the bot's scheduled task can run on the builder's account), otherwise only `LEADER_EMAILS` | read the library, read and write `private/`; never `answers/` | the eval bot |
 
 The Drive code is the plugin's own (`../connector/src/library.js`, `backends/split.js`,
 `backends/drive.js`), unchanged. The Worker passes it a small fetch-and-WebCrypto Google client
@@ -40,12 +40,14 @@ The Drive code is the plugin's own (`../connector/src/library.js`, `backends/spl
 ## Setting up a deploy
 
 1. `cp wrangler.example.jsonc wrangler.<deploy>.jsonc` (ignored by git) and fill in the vars.
+   `EVALBOT_EMAILS` is optional: leave it empty and only `LEADER_EMAILS` can use the eval bot
+   address. Anyone listed there can use that address only, never leader or team.
 2. `wrangler kv namespace create OAUTH_KV` and put its id in the config.
 3. `wrangler deploy -c wrangler.<deploy>.jsonc`, note the address, set `BASE_URL` to it, deploy again.
 4. In Zero Trust: Access controls > Applications > Create new application > SaaS application.
    Choose **OIDC** before adding it (it can't be changed after). Scopes: openid, email, profile.
    Redirect URL: `<BASE_URL>/callback`. Turn on **PKCE** (leave "PKCE without client secret" off).
-   Add an Allow policy for the right emails or domain.
+   Add an Allow policy for the right emails or domain (including anyone in `EVALBOT_EMAILS`).
 5. Secrets, never in a file:
    - `bash scripts/put-secrets.sh wrangler.<deploy>.jsonc keys` copies the three Google keys
      from this Mac's Keychain (the plugin's own items) straight to Cloudflare.

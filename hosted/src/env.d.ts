@@ -11,6 +11,7 @@ interface Env {
   LEADER_PATH?: string;
   EVALBOT_PATH?: string;
   LEADER_EMAILS: string; // comma-separated
+  EVALBOT_EMAILS?: string; // comma-separated; who may use the eval bot address. Unset or empty = LEADER_EMAILS
   TEAM_DOMAINS?: string; // comma-separated, e.g. example.com
   TEAM_EMAILS?: string; // comma-separated, people outside the domain
   MAIN_DRIVE_ID: string;

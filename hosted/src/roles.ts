@@ -4,13 +4,16 @@
 //   leader   read and write the library, the private drive and the answers drive,
 //            library-writer's key. Only the leader's own email(s).
 //   evalbot  read the library, read and write private/ only, never answers/,
-//            library-evalbot's key. Only the leader's own email(s): the bot's scheduled task
-//            runs on the leader's account and keeps only this connector.
+//            library-evalbot's key. The emails in EVALBOT_EMAILS, so the bot's scheduled task
+//            can run on the builder's account as well as the leader's. When EVALBOT_EMAILS is
+//            unset or empty, only the leader's own email(s), as before. EVALBOT_EMAILS opens
+//            this address only: it never lets anyone use leader or team.
 //
 // The path for each is set per deploy (vars TEAM_PATH, LEADER_PATH, EVALBOT_PATH), so no
 // person's name lives in this repo. Who may sign in is set per deploy too (LEADER_EMAILS,
-// TEAM_DOMAINS, TEAM_EMAILS), and checked twice: once at sign-in, before a token is issued,
-// and again on every request.
+// EVALBOT_EMAILS, TEAM_DOMAINS, TEAM_EMAILS), and checked twice, both times by mayUse below:
+// once at sign-in, before a token is issued (access-handler.ts), and again on every request
+// (index.ts).
 
 import { createLibrary } from "../../connector/src/library.js";
 import { SplitBackend } from "../../connector/src/backends/split.js";
@@ -93,7 +96,11 @@ export function mayUse(env: Env, role: RoleName, email: string | undefined): boo
   const e = (email ?? "").trim().toLowerCase();
   if (!e || (e.match(/@/g) ?? []).length !== 1) return false;
   const leaders = list(env.LEADER_EMAILS);
-  if (role === "leader" || role === "evalbot") return leaders.includes(e);
+  if (role === "leader") return leaders.includes(e);
+  if (role === "evalbot") {
+    const bots = list(env.EVALBOT_EMAILS);
+    return (bots.length ? bots : leaders).includes(e);
+  }
   const domain = e.split("@").pop()!;
   return leaders.includes(e) || list(env.TEAM_EMAILS).includes(e) || list(env.TEAM_DOMAINS).includes(domain);
 }
