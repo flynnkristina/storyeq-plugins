@@ -1,33 +1,57 @@
 #!/usr/bin/env node
 // Prints a plain-English summary of the usage log for the last N days, one section per person:
-// calls, days active, top files read, files written. Reads the log from Workers Analytics Engine
-// through Cloudflare's SQL API.
+// calls, days active, top files read, files written. Reads the day files (usage-log/<date>.jsonl)
+// from a folder on this computer, e.g. the private drive as Google Drive for desktop shows it.
 //
-//   CF_ACCOUNT_ID=... CF_USAGE_TOKEN=... node scripts/usage_summary.mjs [days]
+//   node scripts/usage_summary.mjs "<folder>" [days]
 //
-// Settings come from the environment only (see README.md, "Usage log"):
-//   CF_ACCOUNT_ID    the Cloudflare account the deploy runs in
-//   CF_USAGE_TOKEN   an API token with "Account Analytics: Read" on that account. Never printed.
-//   USAGE_DATASET    the dataset name in the deploy's wrangler config (default library_usage)
-// days defaults to 7; Analytics Engine keeps about three months.
+// folder  the usage-log folder (Google Drive for desktop shows shared drives under
+//         ~/Library/CloudStorage/GoogleDrive-<account>/Shared drives/). Or set USAGE_LOG_FOLDER.
+// days    how far back to look, a whole number from 1 to 366, default 7.
+
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 const WRITE_TOOLS = new Set(["write_library_file", "append_library_file", "edit_library_file"]);
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-export function buildQuery(dataset, days) {
-  if (!/^[A-Za-z0-9_]+$/.test(dataset)) throw new Error("USAGE_DATASET must be letters, numbers and underscores only.");
-  if (!Number.isInteger(days) || days < 1 || days > 92) throw new Error("Days must be a whole number from 1 to 92.");
-  return `SELECT blob1 AS email, blob2 AS address, blob4 AS tool, blob5 AS target, blob6 AS outcome,
-  toStartOfInterval(timestamp, INTERVAL '1' DAY) AS day, SUM(_sample_interval) AS calls
-FROM ${dataset}
-WHERE timestamp > NOW() - INTERVAL '${days}' DAY
-GROUP BY email, address, tool, target, outcome, day
-FORMAT JSON`;
+// One event per line; anything that isn't a whole event is skipped.
+export function parseLines(text) {
+  const events = [];
+  for (const line of String(text).split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const e = JSON.parse(line);
+      if (e && typeof e.time === "string" && typeof e.tool === "string" && !Number.isNaN(Date.parse(e.time))) events.push(e);
+    } catch {}
+  }
+  return events;
+}
+
+// The rows summarise() reads, from every .jsonl day file in the folder with events in the last
+// `days` days. A same-name copy Drive makes ("2026-12-11 (1).jsonl") is read too.
+export function rowsFromFolder(folder, days, now = new Date()) {
+  if (!Number.isInteger(days) || days < 1 || days > 366) throw new Error("Days must be a whole number from 1 to 366.");
+  if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Error(`No folder at "${folder}".`);
+  const since = now.getTime() - days * DAY_MS;
+  const firstDay = new Date(since).toISOString().slice(0, 10);
+  const rows = [];
+  for (const name of readdirSync(folder).sort()) {
+    const day = /^(\d{4}-\d{2}-\d{2}).*\.jsonl$/.exec(name)?.[1];
+    if (!day || day < firstDay) continue;
+    for (const e of parseLines(readFileSync(join(folder, name), "utf8"))) {
+      if (Date.parse(e.time) < since) continue;
+      rows.push({ email: e.email, address: e.address, tool: e.tool, target: e.target, outcome: e.outcome, day: e.time.slice(0, 10), calls: 1 });
+    }
+  }
+  return rows;
 }
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const top = (map, n) => [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, n);
 
-// rows: what the SQL above returns. Returns the summary as text.
+// rows: { email, address, tool, target, outcome, day, calls }. Returns the summary as text.
 export function summarise(rows, days) {
   const people = new Map();
   for (const r of rows) {
@@ -61,45 +85,23 @@ export function summarise(rows, days) {
   return out.join("\n").trimEnd();
 }
 
-async function main() {
-  const account = process.env.CF_ACCOUNT_ID;
-  const token = process.env.CF_USAGE_TOKEN;
-  const dataset = process.env.USAGE_DATASET || "library_usage";
-  const days = process.argv[2] === undefined ? 7 : Number(process.argv[2]);
-  if (!account || !token) {
-    console.error("Set CF_ACCOUNT_ID and CF_USAGE_TOKEN first (see README.md, \"Usage log\").");
-    process.exit(2);
-  }
-  if (!/^[a-f0-9]{32}$/.test(account)) {
-    console.error("CF_ACCOUNT_ID doesn't look like a Cloudflare account id (32 letters and numbers).");
-    process.exit(2);
-  }
-  const query = buildQuery(dataset, days);
-  const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/analytics_engine/sql`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
-    body: query,
-  });
-  const body = await res.text();
-  if (!res.ok) {
-    const said = body.replaceAll(token, "[token]").slice(0, 500);
-    console.error(`Cloudflare refused the query (HTTP ${res.status}): ${said}`);
-    process.exit(1);
-  }
-  let rows;
-  try {
-    rows = JSON.parse(body).data ?? [];
-  } catch {
-    console.error("Cloudflare's answer wasn't the expected JSON.");
-    process.exit(1);
-  }
-  console.log(summarise(rows, days));
+function main() {
+  const args = process.argv.slice(2);
+  let folder = process.env.USAGE_LOG_FOLDER ?? "";
+  let days = 7;
+  if (args.length && !/^\d+$/.test(args[0])) folder = args.shift();
+  if (args.length) days = Number(args[0]);
+  if (!folder) throw new Error('Give the usage-log folder: node scripts/usage_summary.mjs "<folder>" [days]');
+  folder = folder.replace(/^~(?=\/|$)/, homedir());
+  console.log(summarise(rowsFromFolder(folder, days), days));
 }
 
 // Runs only when called as a script, not when the tests import it.
 if (/usage_summary\.mjs$/.test(process.argv[1] ?? "")) {
-  main().catch((e) => {
+  try {
+    main();
+  } catch (e) {
     console.error(`Couldn't read the usage log: ${e?.message ?? e}`);
     process.exit(1);
-  });
+  }
 }

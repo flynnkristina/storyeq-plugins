@@ -10,6 +10,7 @@
 
 import { OAuthAuthorizationServer, OAuthResourceServer } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
+import { waitUntil } from "cloudflare:workers";
 import { handleAccessRequest } from "./access-handler";
 import { createServer } from "./library-mcp";
 import { allowedRedirect, baseUrl, checkPaths, mayUse, paths, resourceFor, type Props, type RoleName } from "./roles";
@@ -55,7 +56,8 @@ function build(env: Env): Built {
     const mcp = createMcpHandler(
       () => {
         const props = getMcpAuthContext()?.props as Props | undefined;
-        return createServer(env, role, props?.email ?? "");
+        // waitUntil lets the usage log finish after the reply has gone, without delaying it.
+        return createServer(env, role, props?.email ?? "", (work) => waitUntil(work));
       },
       { route: path },
     );

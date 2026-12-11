@@ -83,45 +83,58 @@ test library's private drive and checks the team can't read it back.
 ## Usage log
 
 Each library tool call can be recorded once, so the leader can see who uses the library and how
-(`src/usage-log.ts`). It's off until the deploy's wrangler config has the Analytics Engine binding
-(commented out in `wrangler.example.jsonc`):
+(`src/usage-log.ts`). It's off until the deploy's wrangler config sets, in `vars`:
 
 ```jsonc
-"analytics_engine_datasets": [{ "binding": "USAGE", "dataset": "library_usage" }],
+"USAGE_LOG": "drive",
 ```
 
-**What one record holds:** the time, the sign-in email, the address used (e.g. `/team`) and its
-role, the tool's name, the library path (for list, the folder; for search, the first 100
-characters of the search words; for a team note, only whether it's a rule or work note), and
-whether the call worked.
+Leave it out (or set anything else) and nothing is recorded and Drive is never called.
+
+**What one record holds:** one line of JSON with the time (UTC), the sign-in email, the address
+used (e.g. `/team`) and its role, the tool's name, the library path (for list, the folder; for
+search, the first 100 characters of the search words; for a team note, only whether it's a rule or
+work note), and `ok` or `failed`:
+
+```json
+{"time":"2026-12-11T10:00:00.000Z","email":"ana@example.com","address":"/team","role":"team","tool":"read_library_file","target":"START_HERE.md","outcome":"ok"}
+```
 
 **What is never recorded:** file contents, text written, appended or swapped in by an edit, a
-note's subject, reason, rule or link, or anything else Claude sends or gets back. A tool not named
-in `src/usage-log.ts` records no path at all, so a new tool can't leak its arguments by accident.
+note's subject, reason, rule or link, what a tool returns, or anything else Claude sends or gets
+back. A tool not named in `src/usage-log.ts` records no path at all, so a new tool can't leak its
+arguments by accident.
 
-**It can't break a tool call.** Recording happens after the tool has run, doesn't wait on the
-network, and swallows every error. No binding, no record.
+**Where it's kept:** appended to `usage-log/<YYYY-MM-DD>.jsonl` (the UTC date) at the top of the
+private drive, which only the leader can open. The folder and the day's file are made when first
+needed. It's written with the private drive's notes key (`NOTES_KEY`, or the eval bot's key), the
+same one team notes use, never the caller's, so calls on all three addresses are logged alike and
+the team's reader key never touches the private drive. The team's address has no way into
+private/ at all, and list and search on the leader's and eval bot's addresses leave
+`private/usage-log/` out of their results (it can still be opened by its path).
 
-**Where it's kept:** Workers Analytics Engine in the deploy's own Cloudflare account, for about
-three months (Analytics Engine's own limit), queryable with SQL. Columns: `index1` and `blob1`
-email, `blob2` address, `blob3` role, `blob4` tool, `blob5` path or search words, `blob6` `ok` or
-`failed`, `double1` 1 or 0, plus the usual `timestamp`.
+**It can't break or slow a tool call.** Recording starts after the tool has run, runs in the
+background (`ctx.waitUntil`), gives up after 20 seconds, and swallows every error.
 
-**Reading it:** `scripts/usage_summary.mjs` prints, per person, their calls, days active, the
-addresses they used, their top files read and the files they wrote:
+**Lines can be lost, by design.** Each append reads the day's file and writes it back. Appends from
+one Worker instance wait their turn, but two instances appending at the same moment can lose one
+line, and two creating the day's file at once can leave two files with the same name (later
+appends go to the older one; the summary reads both). Good enough for a picture of who uses what;
+not an audit trail.
+
+**Reading it:** `scripts/usage_summary.mjs` reads the day files from a folder on this computer
+(Google Drive for desktop shows the private drive under `~/Library/CloudStorage/`) and prints, per
+person, their calls, days active, the addresses they used, their top files read and the files they
+wrote:
 
 ```bash
-CF_ACCOUNT_ID=<the deploy's account id> CF_USAGE_TOKEN=<token> node scripts/usage_summary.mjs 7
+node scripts/usage_summary.mjs "$HOME/Library/CloudStorage/GoogleDrive-<account>/Shared drives/<private drive>/usage-log" 7
 ```
 
-| Setting | What it is |
-|---|---|
-| `CF_ACCOUNT_ID` | the Cloudflare account the deploy runs in |
-| `CF_USAGE_TOKEN` | an API token with **Account Analytics: Read** on that account (My Profile > API Tokens). Never written to a file or printed; keep it in 1Password and paste it into the terminal only |
-| `USAGE_DATASET` | optional; the `dataset` name in the wrangler config, default `library_usage` |
-| the number at the end | days to look back, 1 to 92, default 7 |
-
-New data takes a minute or so to show up.
+The folder can also come from `USAGE_LOG_FOLDER`; the number is days to look back (1 to 366,
+default 7). It prints
+"No library tool calls in the last 7 days." when there are none, and "No folder at ..." when the
+folder isn't there yet (it appears after the first logged call).
 
 ## What Claude is told to do first
 
@@ -138,8 +151,9 @@ also sits in the read, list and search tool descriptions, and the organisation's
 - `npm run test:live` runs the three roles against a real test library from this Mac (keys read
   from the Keychain into memory, never printed): what each can and can't do, and the sign-in rules.
 - `wrangler tail -c wrangler.<deploy>.jsonc` shows each request live.
-- `npm run test:unit` includes the usage log: each record's fields, contents never recorded, and a
-  broken or missing binding never breaking a tool call.
+- `npm run test:unit` includes the usage log: the line format and file name, contents never
+  recorded, off without `USAGE_LOG`, a broken, missing or stuck drive never breaking or slowing a
+  tool call, the usage-log folder left out of list and search, and the summary script.
 
 ## Security review
 
