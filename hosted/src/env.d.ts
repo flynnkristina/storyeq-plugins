@@ -1,7 +1,12 @@
 // What each deploy sets. Plain settings go in the deploy's wrangler config ("vars"); keys and
 // sign-in secrets go in with `wrangler secret put` and are never written to any file.
+interface UsageDataset {
+  writeDataPoint(point: { indexes?: string[]; blobs?: string[]; doubles?: number[] }): void;
+}
+
 interface Env {
   OAUTH_KV: KVNamespace;
+  USAGE?: UsageDataset; // Workers Analytics Engine; optional. Unset = no usage log (src/usage-log.ts)
 
   // Settings (vars)
   BASE_URL: string; // e.g. https://library.example.workers.dev
