@@ -8,10 +8,10 @@ import { libraryFor, type RoleName } from "./roles";
 import { instructionsFor } from "./instructions";
 import { KINDS, LIMITS, sendNote, type NoteInput } from "./team-notes";
 import { startHereNotice, waitingLine, waitingTeamNotes } from "./waiting-notes";
-import { withUsage } from "./usage-log";
+import { hideUsageLog, withUsage, type Defer } from "./usage-log";
 import { myNotes, myNotesStatus, startHereReplies, teamNotesReader } from "./replies";
 
-export const VERSION = "0.7.0";
+export const VERSION = "0.8.0";
 
 const text = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }],
@@ -36,12 +36,13 @@ const LABEL: Record<RoleName, string> = {
   evalbot: "the eval bot's library connection",
 };
 
-export function createServer(env: Env, role: RoleName, email: string) {
+export function createServer(env: Env, role: RoleName, email: string, defer?: Defer) {
   const server = new McpServer({ name: "library", version: VERSION }, { instructions: instructionsFor(env, role) });
   const name = env.LIBRARY_NAME ?? "library";
   const lib = () => libraryFor(env, role);
-  // Every tool call is recorded in the usage log (src/usage-log.ts): who, which tool, which path.
-  const wrap = <A,>(tool: string, fn: (args: A) => Promise<unknown>) => wrapTool(withUsage(env, role, email, tool, fn));
+  // Every tool call is recorded in the usage log (src/usage-log.ts), in the background: who,
+  // which tool, which path. Off unless the deploy sets USAGE_LOG = "drive".
+  const wrap = <A,>(tool: string, fn: (args: A) => Promise<unknown>) => wrapTool(withUsage(env, role, email, tool, fn, { defer }));
   // Claude's chat doesn't pass a custom connection's own instructions to the model (tested
   // 2026-11-23), but it always reads tool descriptions, so the pointer rides there too.
   const start =
@@ -86,7 +87,7 @@ export function createServer(env: Env, role: RoleName, email: string) {
       description: `List the files and folders in the ${name}, or inside one folder of it.${start}`,
       inputSchema: z.object({ folder: z.string().optional().describe("Folder inside the library, e.g. skills. Leave empty for the top.") }),
     },
-    wrap("list_library", async ({ folder }: { folder?: string }) => lib().list(folder)),
+    wrap("list_library", async ({ folder }: { folder?: string }) => hideUsageLog(await lib().list(folder))),
   );
 
   server.registerTool(
@@ -117,7 +118,9 @@ export function createServer(env: Env, role: RoleName, email: string) {
         limit: z.number().int().min(1).max(50).optional().describe("Most files to return (default 10)"),
       }),
     },
-    wrap("search_library", async ({ query, limit }: { query: string; limit?: number }) => lib().search(query, Math.min(limit ?? 10, role === "team" ? 10 : 50))),
+    wrap("search_library", async ({ query, limit }: { query: string; limit?: number }) =>
+      hideUsageLog(await lib().search(query, Math.min(limit ?? 10, role === "team" ? 10 : 50))),
+    ),
   );
 
   if (role === "team") {

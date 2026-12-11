@@ -9,9 +9,6 @@
   "compatibility_flags": ["nodejs_compat"],
   "alias": { "google-auth-library": "./src/no-google-auth.js" },
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "<from: npx wrangler kv namespace create OAUTH_KV>" }],
-  // Optional usage log (README.md, "Usage log"): one record per library tool call, kept by
-  // Workers Analytics Engine for about three months. Leave this out and nothing is recorded.
-  // "analytics_engine_datasets": [{ "binding": "USAGE", "dataset": "library_usage" }],
   "observability": { "enabled": false },
   "vars": {
     "BASE_URL": "https://library-connector.<your-subdomain>.workers.dev",
@@ -27,6 +24,9 @@
     "TEAM_EMAILS": "",
     "MAIN_DRIVE_ID": "<main Shared Drive id>",
     "PRIVATE_DRIVE_ID": "<private Shared Drive id>",
-    "ANSWERS_DRIVE_ID": "<answers Shared Drive id>"
+    "ANSWERS_DRIVE_ID": "<answers Shared Drive id>",
+    // Optional usage log (README.md, "Usage log"): "drive" saves one line per library tool call
+    // to usage-log/ in the private drive. Leave it out and nothing is recorded.
+    "USAGE_LOG": "drive"
   }
 }

@@ -1,12 +1,7 @@
 // What each deploy sets. Plain settings go in the deploy's wrangler config ("vars"); keys and
 // sign-in secrets go in with `wrangler secret put` and are never written to any file.
-interface UsageDataset {
-  writeDataPoint(point: { indexes?: string[]; blobs?: string[]; doubles?: number[] }): void;
-}
-
 interface Env {
   OAUTH_KV: KVNamespace;
-  USAGE?: UsageDataset; // Workers Analytics Engine; optional. Unset = no usage log (src/usage-log.ts)
 
   // Settings (vars)
   BASE_URL: string; // e.g. https://library.example.workers.dev
@@ -25,6 +20,7 @@ interface Env {
   ACCESS_ISSUER?: string; // only if Access's issuer isn't the token endpoint minus "/token"
   ALLOWED_REDIRECTS?: string; // comma-separated; defaults to Claude's own sign-in addresses
   NOTES_FOLDER?: string; // where team notes go inside the private drive; default inbox/team
+  USAGE_LOG?: string; // "drive" = log each tool call to usage-log/ in the private drive (src/usage-log.ts). Unset = off
 
   // Secrets
   ACCESS_CLIENT_ID: string;
