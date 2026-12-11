@@ -1,5 +1,5 @@
-// A usage log: one event per library tool call, saved as one JSON line appended to
-// usage-log/<YYYY-MM-DD>.jsonl (UTC date) in the private drive. Each event is when, who (sign-in
+// A usage log: one event per library tool call, saved as its own small file,
+// usage-log/<YYYY-MM-DD>/<HH-MM-SS.mmmZ>-<random>.json (UTC), in the private drive. Each event is when, who (sign-in
 // email), which address, which tool, which library path (or the first 100 characters of a
 // search), and whether it worked. Never file contents, edit text, note text, or anything else
 // Claude sends or gets back.
@@ -11,10 +11,12 @@
 // Recording can't break, slow or change a tool call: it starts after the tool has run, runs in
 // the background (ctx.waitUntil, passed in as `defer`), and every error is swallowed.
 //
-// Appends are read-then-write. Appends from one Worker instance are queued one after another,
-// but two instances appending to the same file at the same moment can lose one of the two lines,
-// and two instances creating the day's file at once can make two files with the same name (the
-// next append goes to the older one; the summary script reads both). A lost line is accepted.
+// Each event is a new file, never an edit to a shared one, so calls made at the same moment can't
+// overwrite each other. (Until 0.8.0 events were appended to one usage-log/<date>.jsonl a day by
+// read-then-write, and parallel calls lost lines. Those old files stay; the summary reads both.)
+// Two instances making the day's folder at the same moment can leave two folders with the same
+// name: each event is still saved in one of them, later events go to the older one, and readers
+// read every folder whose name starts with the date.
 
 import { DriveBackend } from "../../connector/src/backends/drive.js";
 import { ServiceAccountClient, parseKey } from "./google-client";
@@ -96,9 +98,15 @@ export function usageLogOn(env: Env | undefined): boolean {
   }
 }
 
-// The day's file name, by the UTC date.
-export function logFileName(now: Date): string {
-  return `${now.toISOString().slice(0, 10)}.jsonl`;
+// The day's folder name, by the UTC date.
+export function dayFolderName(now: Date): string {
+  return now.toISOString().slice(0, 10);
+}
+
+// One event's file name: the UTC time, then random characters so two events in the same
+// millisecond still get different names. Sorts by time within the day's folder.
+export function eventFileName(now: Date, random: string = crypto.randomUUID().replace(/-/g, "").slice(0, 12)): string {
+  return `${now.toISOString().slice(11, 23).replace(/:/g, "-")}Z-${random}.json`;
 }
 
 // One event as one line of JSON, newline included. Field order is fixed.
@@ -119,23 +127,23 @@ export function eventLine(event: UsageEvent, now: Date): string {
 // The small part of Drive the log needs. A fake stands in for it in the unit tests.
 export type UsageDrive = {
   folderId(): Promise<string>;
-  find(folderId: string, name: string): Promise<string | undefined>;
-  read(fileId: string): Promise<string>;
-  update(fileId: string, text: string): Promise<void>;
+  findFolder(parentId: string, name: string): Promise<string | undefined>; // the oldest, if several
+  createFolder(parentId: string, name: string): Promise<string>;
   create(folderId: string, name: string, text: string): Promise<void>;
 };
 
+const FOLDER_MIME = "application/vnd.google-apps.folder";
 const quote = (s: string) => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 
 function driveFor(backend: DriveBackend): UsageDrive {
   const b = backend as any;
   return {
     folderId: () => b.ensureFolder([LOG_FOLDER]),
-    async find(folderId, name) {
+    async findFolder(parentId, name) {
       const data = await b.http({
         url: `${API}/files`,
         params: b.driveParams({
-          q: `${quote(folderId)} in parents and name = ${quote(name)} and trashed=false`,
+          q: `${quote(parentId)} in parents and name = ${quote(name)} and mimeType = '${FOLDER_MIME}' and trashed=false`,
           fields: "files(id)",
           orderBy: "createdTime",
           pageSize: 1,
@@ -143,24 +151,21 @@ function driveFor(backend: DriveBackend): UsageDrive {
       });
       return data?.files?.[0]?.id;
     },
-    async read(fileId) {
-      return String(await b.http({ url: `${API}/files/${fileId}`, params: { alt: "media", supportsAllDrives: true }, responseType: "text" }));
-    },
-    async update(fileId, text) {
-      await b.http({
-        url: `${UPLOAD}/files/${fileId}`,
-        method: "PATCH",
-        params: { uploadType: "media", supportsAllDrives: true },
-        headers: { "Content-Type": "text/plain" },
-        data: text,
+    async createFolder(parentId, name) {
+      const data = await b.http({
+        url: `${API}/files`,
+        method: "POST",
+        params: { supportsAllDrives: true, fields: "id" },
+        data: { name, mimeType: FOLDER_MIME, parents: [parentId] },
       });
+      return data.id;
     },
     async create(folderId, name, text) {
       const boundary = `usage-${crypto.randomUUID()}`;
       const body =
         `--${boundary}\r\nContent-Type: application/json\r\n\r\n` +
-        JSON.stringify({ name, parents: [folderId], mimeType: "text/plain" }) +
-        `\r\n--${boundary}\r\nContent-Type: text/plain\r\n\r\n${text}\r\n--${boundary}--`;
+        JSON.stringify({ name, parents: [folderId], mimeType: "application/json" }) +
+        `\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${text}\r\n--${boundary}--`;
       await b.http({
         url: `${UPLOAD}/files`,
         method: "POST",
@@ -181,18 +186,57 @@ function usageDrive(env: Env): UsageDrive {
   return cachedDrive;
 }
 
-export async function appendLine(drive: UsageDrive, name: string, line: string): Promise<void> {
-  const folderId = await drive.folderId();
-  const fileId = await drive.find(folderId, name);
-  if (!fileId) return drive.create(folderId, name, line);
-  const current = await drive.read(fileId);
-  await drive.update(fileId, current && !current.endsWith("\n") ? `${current}\n${line}` : current + line);
+// The day's folder id, per drive (one per Worker instance) and per date. Calls in this instance
+// share one lookup, so they never make the folder twice between them. A failed lookup isn't kept.
+const dayFolders = new WeakMap<UsageDrive, Map<string, Promise<string>>>();
+function dayFolder(drive: UsageDrive, day: string): Promise<string> {
+  let byDay = dayFolders.get(drive);
+  if (!byDay) dayFolders.set(drive, (byDay = new Map()));
+  const known = byDay.get(day);
+  if (known) return known;
+  const lookup = (async () => {
+    const parent = await drive.folderId();
+    const found = await drive.findFolder(parent, day);
+    if (found) return found;
+    const made = await drive.createFolder(parent, day);
+    // Another instance may have made one at the same moment: use the older, so later events agree.
+    return (await drive.findFolder(parent, day)) ?? made;
+  })();
+  if (byDay.size > 3) byDay.clear();
+  byDay.set(day, lookup);
+  lookup.catch(() => byDay!.get(day) === lookup && byDay!.delete(day));
+  return lookup;
 }
 
-let queue: Promise<void> = Promise.resolve();
-export const APPEND_TIMEOUT_MS = 20_000;
+// A busy or briefly failing Drive gets a few more tries, spaced out with some randomness.
+const RETRIES = 4;
+const isBusy = (e: unknown) => /error (429|5\d\d)\b/.test(String((e as Error)?.message ?? e));
+const isGone = (e: unknown) => /error 404\b/.test(String((e as Error)?.message ?? e));
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// A stuck Drive call must not hold up the queue behind it, so each append gets a time limit.
+// Saves one event as its own new file in the day's folder.
+export async function saveEvent(drive: UsageDrive, now: Date, line: string, opts: { backoffMs?: number } = {}): Promise<void> {
+  const name = eventFileName(now);
+  const base = opts.backoffMs ?? 250;
+  const day = dayFolderName(now);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await drive.create(await dayFolder(drive, day), name, line);
+    } catch (e) {
+      // The day's folder was deleted or moved since this instance found it: look it up again, once.
+      if (attempt === 0 && isGone(e)) {
+        dayFolders.get(drive)?.delete(day);
+        continue;
+      }
+      if (attempt >= RETRIES || !isBusy(e)) throw e;
+      await pause(base * 2 ** attempt * (0.5 + Math.random()));
+    }
+  }
+}
+
+export const SAVE_TIMEOUT_MS = 20_000;
+
+// A stuck Drive call must not keep the background work alive forever, so each save gets a limit.
 function limited(work: Promise<void>, ms: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stop = new Promise<void>((resolve) => {
@@ -201,7 +245,7 @@ function limited(work: Promise<void>, ms: number): Promise<void> {
   return Promise.race([work, stop]).finally(() => clearTimeout(timer));
 }
 
-type Deps = { drive?: UsageDrive; now?: Date; defer?: Defer; timeoutMs?: number };
+type Deps = { drive?: UsageDrive; now?: Date; defer?: Defer; timeoutMs?: number; backoffMs?: number };
 
 // Records one event in the background. Never throws, never waits.
 export function recordUsage(env: Env, event: UsageEvent, deps: Deps = {}): Promise<void> | undefined {
@@ -209,9 +253,8 @@ export function recordUsage(env: Env, event: UsageEvent, deps: Deps = {}): Promi
     if (!usageLogOn(env)) return undefined;
     const now = deps.now ?? new Date();
     const line = eventLine(event, now);
-    const name = logFileName(now);
-    const run = queue.then(() => limited(appendLine(deps.drive ?? usageDrive(env), name, line), deps.timeoutMs ?? APPEND_TIMEOUT_MS)).catch(() => {});
-    queue = run;
+    const drive = deps.drive ?? usageDrive(env);
+    const run = limited(saveEvent(drive, now, line, { backoffMs: deps.backoffMs }), deps.timeoutMs ?? SAVE_TIMEOUT_MS).catch(() => {});
     try {
       deps.defer?.(run);
     } catch {}

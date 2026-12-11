@@ -20,7 +20,7 @@ interface Env {
   ACCESS_ISSUER?: string; // only if Access's issuer isn't the token endpoint minus "/token"
   ALLOWED_REDIRECTS?: string; // comma-separated; defaults to Claude's own sign-in addresses
   NOTES_FOLDER?: string; // where team notes go inside the private drive; default inbox/team
-  USAGE_LOG?: string; // "drive" = log each tool call to usage-log/ in the private drive (src/usage-log.ts). Unset = off
+  USAGE_LOG?: string; // "drive" = log each tool call as its own file under usage-log/<date>/ in the private drive (src/usage-log.ts). Unset = off
 
   // Secrets
   ACCESS_CLIENT_ID: string;

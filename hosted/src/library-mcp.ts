@@ -11,7 +11,7 @@ import { startHereNotice, waitingLine, waitingTeamNotes } from "./waiting-notes"
 import { hideUsageLog, withUsage, type Defer } from "./usage-log";
 import { myNotes, myNotesStatus, startHereReplies, teamNotesReader } from "./replies";
 
-export const VERSION = "0.8.0";
+export const VERSION = "0.9.0";
 
 const text = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }],

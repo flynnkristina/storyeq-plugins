@@ -91,7 +91,7 @@ Each library tool call can be recorded once, so the leader can see who uses the 
 
 Leave it out (or set anything else) and nothing is recorded and Drive is never called.
 
-**What one record holds:** one line of JSON with the time (UTC), the sign-in email, the address
+**What one record holds:** one small file holding one line of JSON with the time (UTC), the sign-in email, the address
 used (e.g. `/team`) and its role, the tool's name, the library path (for list, the folder; for
 search, the first 100 characters of the search words; for a team note, only whether it's a rule or
 work note), and `ok` or `failed`:
@@ -105,25 +105,31 @@ note's subject, reason, rule or link, what a tool returns, or anything else Clau
 back. A tool not named in `src/usage-log.ts` records no path at all, so a new tool can't leak its
 arguments by accident.
 
-**Where it's kept:** appended to `usage-log/<YYYY-MM-DD>.jsonl` (the UTC date) at the top of the
-private drive, which only the leader can open. The folder and the day's file are made when first
-needed. It's written with the private drive's notes key (`NOTES_KEY`, or the eval bot's key), the
-same one team notes use, never the caller's, so calls on all three addresses are logged alike and
-the team's reader key never touches the private drive. The team's address has no way into
+**Where it's kept:** one new file per call, `usage-log/<YYYY-MM-DD>/<HH-MM-SS.mmmZ>-<random>.json`
+(UTC date and time), at the top of the private drive, which only the leader can open. The folders
+are made when first needed. It's written with the private drive's notes key (`NOTES_KEY`, or the
+eval bot's key), the same one team notes use, never the caller's, so calls on all three addresses
+are logged alike and the team's reader key never touches the private drive. The team's address has no way into
 private/ at all, and list and search on the leader's and eval bot's addresses leave
 `private/usage-log/` out of their results (it can still be opened by its path).
 
 **It can't break or slow a tool call.** Recording starts after the tool has run, runs in the
 background (`ctx.waitUntil`), gives up after 20 seconds, and swallows every error.
 
-**Lines can be lost, by design.** Each append reads the day's file and writes it back. Appends from
-one Worker instance wait their turn, but two instances appending at the same moment can lose one
-line, and two creating the day's file at once can leave two files with the same name (later
-appends go to the older one; the summary reads both). Good enough for a picture of who uses what;
-not an audit trail.
+**No event is lost to calls made at the same moment.** Claude often makes several library calls
+at once. Each event is a new file, never an edit to a shared one, so there's nothing for two calls
+to overwrite. (0.7.0 to 0.8.0 appended to one `usage-log/<date>.jsonl` a day by reading and
+rewriting it, and parallel calls lost lines: the first real test, four calls at once, kept three.
+Those old files stay where they are.) Two instances making a new day's folder at the same moment
+can leave two folders with that name; each event is still in one of them, later events go to the
+older one, and the summary reads every folder whose name starts with the date. A busy Drive (429
+or 5xx) gets up to five tries, spaced out with some randomness. At a few hundred calls a day that's
+about 100,000 files a year: well inside Drive's API limits, but a shared drive holds a few hundred
+thousand items at most, so past days' folders need zipping or deleting every year or two (anything
+but today's can go at any time without affecting the log).
 
-**Reading it:** `scripts/usage_summary.mjs` reads the day files from a folder on this computer
-(Google Drive for desktop shows the private drive under `~/Library/CloudStorage/`) and prints, per
+**Reading it:** `scripts/usage_summary.mjs` reads the usage-log folder on this computer, in both
+layouts (day folders of event files, and the old `.jsonl` day files; Google Drive for desktop shows the private drive under `~/Library/CloudStorage/`), and prints, per
 person, their calls, days active, the addresses they used, their top files read and the files they
 wrote:
 
@@ -151,7 +157,9 @@ also sits in the read, list and search tool descriptions, and the organisation's
 - `npm run test:live` runs the three roles against a real test library from this Mac (keys read
   from the Keychain into memory, never printed): what each can and can't do, and the sign-in rules.
 - `wrangler tail -c wrangler.<deploy>.jsonc` shows each request live.
-- `npm run test:unit` includes the usage log: the line format and file name, contents never
+- `npm run test:unit` includes the usage log: the line format and file names, 60 calls at once
+  from five instances all saved exactly once, two instances making the day's folder at once, retries
+  on a busy drive, contents never
   recorded, off without `USAGE_LOG`, a broken, missing or stuck drive never breaking or slowing a
   tool call, the usage-log folder left out of list and search, and the summary script.
 

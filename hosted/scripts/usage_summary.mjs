@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Prints a plain-English summary of the usage log for the last N days, one section per person:
-// calls, days active, top files read, files written. Reads the day files (usage-log/<date>.jsonl)
-// from a folder on this computer, e.g. the private drive as Google Drive for desktop shows it.
+// calls, days active, top files read, files written. Reads the usage-log folder on this computer,
+// e.g. the private drive as Google Drive for desktop shows it, in either layout:
+//   usage-log/<date>/<time>-<random>.json   one file per event (from 0.9.0)
+//   usage-log/<date>.jsonl                  one file per day, one event per line (0.7.0 to 0.8.0)
 //
 //   node scripts/usage_summary.mjs "<folder>" [days]
 //
@@ -29,8 +31,22 @@ export function parseLines(text) {
   return events;
 }
 
-// The rows summarise() reads, from every .jsonl day file in the folder with events in the last
-// `days` days. A same-name copy Drive makes ("2026-12-11 (1).jsonl") is read too.
+// The files that hold one day's events: the old day file, and every file in the day's folder.
+// A same-name copy Drive makes ("2026-12-11 (1).jsonl", or a second "2026-12-11" folder shown with
+// a suffix) is read too, since its name still starts with the date.
+function dayFiles(folder, name) {
+  const path = join(folder, name);
+  const stat = statSync(path);
+  if (stat.isFile()) return name.endsWith(".jsonl") ? [path] : [];
+  if (!stat.isDirectory()) return [];
+  return readdirSync(path)
+    .filter((f) => !f.startsWith(".") && /\.jsonl?$/.test(f))
+    .sort()
+    .map((f) => join(path, f))
+    .filter((f) => statSync(f).isFile());
+}
+
+// The rows summarise() reads, from every day file or day folder with events in the last `days` days.
 export function rowsFromFolder(folder, days, now = new Date()) {
   if (!Number.isInteger(days) || days < 1 || days > 366) throw new Error("Days must be a whole number from 1 to 366.");
   if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Error(`No folder at "${folder}".`);
@@ -38,11 +54,13 @@ export function rowsFromFolder(folder, days, now = new Date()) {
   const firstDay = new Date(since).toISOString().slice(0, 10);
   const rows = [];
   for (const name of readdirSync(folder).sort()) {
-    const day = /^(\d{4}-\d{2}-\d{2}).*\.jsonl$/.exec(name)?.[1];
+    const day = /^(\d{4}-\d{2}-\d{2})/.exec(name)?.[1];
     if (!day || day < firstDay) continue;
-    for (const e of parseLines(readFileSync(join(folder, name), "utf8"))) {
-      if (Date.parse(e.time) < since) continue;
-      rows.push({ email: e.email, address: e.address, tool: e.tool, target: e.target, outcome: e.outcome, day: e.time.slice(0, 10), calls: 1 });
+    for (const file of dayFiles(folder, name)) {
+      for (const e of parseLines(readFileSync(file, "utf8"))) {
+        if (Date.parse(e.time) < since) continue;
+        rows.push({ email: e.email, address: e.address, tool: e.tool, target: e.target, outcome: e.outcome, day: e.time.slice(0, 10), calls: 1 });
+      }
     }
   }
   return rows;
