@@ -80,6 +80,49 @@ email and the time come from the sign-in, never from what Claude sends.
 `npm run test:unit` checks it with a fake drive; `npm run test:live` also sends a real note to the
 test library's private drive and checks the team can't read it back.
 
+## Usage log
+
+Each library tool call can be recorded once, so the leader can see who uses the library and how
+(`src/usage-log.ts`). It's off until the deploy's wrangler config has the Analytics Engine binding
+(commented out in `wrangler.example.jsonc`):
+
+```jsonc
+"analytics_engine_datasets": [{ "binding": "USAGE", "dataset": "library_usage" }],
+```
+
+**What one record holds:** the time, the sign-in email, the address used (e.g. `/team`) and its
+role, the tool's name, the library path (for list, the folder; for search, the first 100
+characters of the search words; for a team note, only whether it's a rule or work note), and
+whether the call worked.
+
+**What is never recorded:** file contents, text written, appended or swapped in by an edit, a
+note's subject, reason, rule or link, or anything else Claude sends or gets back. A tool not named
+in `src/usage-log.ts` records no path at all, so a new tool can't leak its arguments by accident.
+
+**It can't break a tool call.** Recording happens after the tool has run, doesn't wait on the
+network, and swallows every error. No binding, no record.
+
+**Where it's kept:** Workers Analytics Engine in the deploy's own Cloudflare account, for about
+three months (Analytics Engine's own limit), queryable with SQL. Columns: `index1` and `blob1`
+email, `blob2` address, `blob3` role, `blob4` tool, `blob5` path or search words, `blob6` `ok` or
+`failed`, `double1` 1 or 0, plus the usual `timestamp`.
+
+**Reading it:** `scripts/usage_summary.mjs` prints, per person, their calls, days active, the
+addresses they used, their top files read and the files they wrote:
+
+```bash
+CF_ACCOUNT_ID=<the deploy's account id> CF_USAGE_TOKEN=<token> node scripts/usage_summary.mjs 7
+```
+
+| Setting | What it is |
+|---|---|
+| `CF_ACCOUNT_ID` | the Cloudflare account the deploy runs in |
+| `CF_USAGE_TOKEN` | an API token with **Account Analytics: Read** on that account (My Profile > API Tokens). Never written to a file or printed; keep it in 1Password and paste it into the terminal only |
+| `USAGE_DATASET` | optional; the `dataset` name in the wrangler config, default `library_usage` |
+| the number at the end | days to look back, 1 to 92, default 7 |
+
+New data takes a minute or so to show up.
+
 ## What Claude is told to do first
 
 Each address sends Claude its own instructions when it connects (`src/instructions.ts`): start with
@@ -95,6 +138,8 @@ also sits in the read, list and search tool descriptions, and the organisation's
 - `npm run test:live` runs the three roles against a real test library from this Mac (keys read
   from the Keychain into memory, never printed): what each can and can't do, and the sign-in rules.
 - `wrangler tail -c wrangler.<deploy>.jsonc` shows each request live.
+- `npm run test:unit` includes the usage log: each record's fields, contents never recorded, and a
+  broken or missing binding never breaking a tool call.
 
 ## Security review
 

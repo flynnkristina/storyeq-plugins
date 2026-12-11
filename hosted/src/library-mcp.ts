@@ -8,9 +8,10 @@ import { libraryFor, type RoleName } from "./roles";
 import { instructionsFor } from "./instructions";
 import { KINDS, LIMITS, sendNote, type NoteInput } from "./team-notes";
 import { startHereNotice, waitingLine, waitingTeamNotes } from "./waiting-notes";
+import { withUsage } from "./usage-log";
 import { myNotes, myNotesStatus, startHereReplies, teamNotesReader } from "./replies";
 
-export const VERSION = "0.6.0";
+export const VERSION = "0.7.0";
 
 const text = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }],
@@ -19,7 +20,7 @@ const failure = (err: unknown) => ({
   isError: true,
   content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }],
 });
-const wrap =
+const wrapTool =
   <A,>(fn: (args: A) => Promise<unknown>) =>
   async (args: A) => {
     try {
@@ -39,6 +40,8 @@ export function createServer(env: Env, role: RoleName, email: string) {
   const server = new McpServer({ name: "library", version: VERSION }, { instructions: instructionsFor(env, role) });
   const name = env.LIBRARY_NAME ?? "library";
   const lib = () => libraryFor(env, role);
+  // Every tool call is recorded in the usage log (src/usage-log.ts): who, which tool, which path.
+  const wrap = <A,>(tool: string, fn: (args: A) => Promise<unknown>) => wrapTool(withUsage(env, role, email, tool, fn));
   // Claude's chat doesn't pass a custom connection's own instructions to the model (tested
   // 2026-11-23), but it always reads tool descriptions, so the pointer rides there too.
   const start =
@@ -51,7 +54,7 @@ export function createServer(env: Env, role: RoleName, email: string) {
       description: `Check that the ${name} is reachable through this hosted connection, and which kind of connection it is.`,
       inputSchema: z.object({}),
     },
-    wrap(async () => {
+    wrap("library_status", async () => {
       const reach = async (folder: string) => {
         try { await lib().list(folder); return "reachable"; } catch (e) { return `NOT reachable (${(e as Error)?.message ?? "error"})`; }
       };
@@ -83,7 +86,7 @@ export function createServer(env: Env, role: RoleName, email: string) {
       description: `List the files and folders in the ${name}, or inside one folder of it.${start}`,
       inputSchema: z.object({ folder: z.string().optional().describe("Folder inside the library, e.g. skills. Leave empty for the top.") }),
     },
-    wrap(async ({ folder }: { folder?: string }) => lib().list(folder)),
+    wrap("list_library", async ({ folder }: { folder?: string }) => lib().list(folder)),
   );
 
   server.registerTool(
@@ -92,7 +95,7 @@ export function createServer(env: Env, role: RoleName, email: string) {
       description: `Read one file from the ${name}.${start}`,
       inputSchema: z.object({ path: z.string().describe("Path inside the library, e.g. skills/INDEX.md") }),
     },
-    wrap(async ({ path }: { path: string }) => {
+    wrap("read_library_file", async ({ path }: { path: string }) => {
       const body = await lib().read(path);
       if (role === "evalbot" || path.replace(/^\/+/, "").toLowerCase() !== "start_here.md") return body;
       const leader = env.LEADER_NAME ?? "the leader";
@@ -114,7 +117,7 @@ export function createServer(env: Env, role: RoleName, email: string) {
         limit: z.number().int().min(1).max(50).optional().describe("Most files to return (default 10)"),
       }),
     },
-    wrap(async ({ query, limit }: { query: string; limit?: number }) => lib().search(query, Math.min(limit ?? 10, role === "team" ? 10 : 50))),
+    wrap("search_library", async ({ query, limit }: { query: string; limit?: number }) => lib().search(query, Math.min(limit ?? 10, role === "team" ? 10 : 50))),
   );
 
   if (role === "team") {
@@ -139,7 +142,7 @@ export function createServer(env: Env, role: RoleName, email: string) {
           link: z.string().max(LIMITS.link).optional().describe("A link to the doc, if there is one (https only)"),
         }),
       },
-      wrap(async (args: NoteInput) => sendNote(env, email, args)),
+      wrap("send_note_to_leader", async (args: NoteInput) => sendNote(env, email, args)),
     );
     return server;
   }
@@ -158,7 +161,7 @@ export function createServer(env: Env, role: RoleName, email: string) {
       description: `Create or replace a file in the ${name}. ${where}`,
       inputSchema: z.object({ path: z.string().describe(pathHelp), content: z.string().describe("Full file content") }),
     },
-    wrap(async ({ path, content }: { path: string; content: string }) => lib().write(path, content)),
+    wrap("write_library_file", async ({ path, content }: { path: string; content: string }) => lib().write(path, content)),
   );
 
   server.registerTool(
@@ -167,7 +170,7 @@ export function createServer(env: Env, role: RoleName, email: string) {
       description: `Add text to the end of a file in the ${name}, without sending the rest of the file. Use this for logs and running records, and for any file too long to rewrite whole. Creates the file if it doesn't exist. Checks the saved copy afterwards. ${where}`,
       inputSchema: z.object({ path: z.string().describe(pathHelp), text: z.string().describe("Only the new text to add at the end") }),
     },
-    wrap(async ({ path, text }: { path: string; text: string }) => lib().append(path, text)),
+    wrap("append_library_file", async ({ path, text }: { path: string; text: string }) => lib().append(path, text)),
   );
 
   server.registerTool(
@@ -180,7 +183,7 @@ export function createServer(env: Env, role: RoleName, email: string) {
         replace: z.string().describe("What it should say instead"),
       }),
     },
-    wrap(async ({ path, find, replace }: { path: string; find: string; replace: string }) => lib().edit(path, find, replace)),
+    wrap("edit_library_file", async ({ path, find, replace }: { path: string; find: string; replace: string }) => lib().edit(path, find, replace)),
   );
 
   return server;
