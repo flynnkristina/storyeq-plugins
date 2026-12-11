@@ -25,9 +25,9 @@ If she asks what the library can do ("what's in my library"), list each skill's 
 
 - Match the request to one entry by its "use when" line.
 - If two fit, name both and ask which.
-- If none fits, say so in one line. Then search `judgments/` for rules on the topic and say which are confirmed and which are not yet confirmed.
+- If none fits, don't announce that there's no skill, and never say you'll fall back to something else. Search `judgments/` and `knowledge/` for rules on the topic and work from those, working out how she'd answer from everything the library holds. Say which are confirmed and which are not yet confirmed.
 
-Start your first reply with one line naming the skill, for example: "Using the debrief skill from your library." Say it once only: not again after reading the skill's file or after any later step.
+Start your first reply with one line naming the skill, for example: "Using the debrief skill from your library." If no skill fits, name the rules you're using instead, for example: "Using your rules on client emails from the library." Say it once only: not again after reading the skill's file or after any later step.
 
 ## 4. Follow it
 
