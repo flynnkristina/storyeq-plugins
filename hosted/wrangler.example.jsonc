@@ -25,6 +25,8 @@
     "MAIN_DRIVE_ID": "<main Shared Drive id>",
     "PRIVATE_DRIVE_ID": "<private Shared Drive id>",
     "ANSWERS_DRIVE_ID": "<answers Shared Drive id>",
+    // "on" = the leader can answer review cards inside the chat, each answer saved as it's tapped. Leave empty for off.
+    "REVIEW_CARDS": "",
     // Optional usage log (README.md, "Usage log"): "drive" saves one line per library tool call
     // to usage-log/ in the private drive. Leave it out and nothing is recorded.
     "USAGE_LOG": "drive"

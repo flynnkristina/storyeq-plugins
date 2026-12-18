@@ -53,6 +53,10 @@ const TARGETS: Record<string, (args: any) => string> = {
   write_library_file: (a) => str(a?.path, PATH_MAX),
   append_library_file: (a) => str(a?.path, PATH_MAX),
   edit_library_file: (a) => str(a?.path, PATH_MAX),
+  show_review_cards: (a) => str(a?.round, 20),
+  load_review_cards: (a) => str(a?.round, 20),
+  save_card_answer: (a) => str(a?.card, 20),
+  finish_review_cards: (a) => str(a?.round, 20),
   send_note_to_leader: (a) => (a?.kind === "rule" || a?.kind === "work" ? `note:${a.kind}` : "note"),
 };
 
