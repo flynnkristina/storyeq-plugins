@@ -71,7 +71,7 @@ async function main() {
     ok("a round can't be finished while a card is open or missing its words");
     await saveCard(lib, put("KM1-02", "Mostly", "a | b\nc", 2, "viewA", 1));
     assert.equal((await finishRound(lib, "KM1")).finished, true);
-    assert.ok(lib.files["answers/cards/KM1.md"].includes("| KM1-02 | Title 2 | Mostly | a \\| b<br>c |"));
+    assert.ok(lib.files["answers/cards/KM1.md"].includes("| KM1-02 | Mostly | a \\| b<br>c | Title 2 |"));
     assert.equal((await loadCards(lib, "KM1")).saved.length, 3);
     assert.equal((await finishRound(lib, "KM1")).finished, true);
     ok("finishing writes every answer, and can be done again after a change");

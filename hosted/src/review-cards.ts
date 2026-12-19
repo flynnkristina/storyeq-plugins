@@ -155,13 +155,14 @@ export async function finishRound(lib: CardsLibrary, id: string, now = new Date(
     if (!missing(e)) throw e;
   }
   if (existing && !existing.startsWith(MADE_BY)) throw new Error(`Round ${id} already has an answers file made another way. It was left as it is.`);
+  // The scoring program reads the card id from column one and the answer from column two.
   const rows = r.ids.map((c, i) => {
     const s = saved.get(c)!;
-    return `| ${c} | ${cell(r.titles[i])} | ${s.answer} | ${cell(s.reason)} |`;
+    return `| ${c} | ${s.answer} | ${cell(s.reason)} | ${cell(r.titles[i])} |`;
   });
   const body =
     `${MADE_BY}\n# Card answers, round ${id}\n\nFinished: ${now.toISOString()}\n\n` +
-    `| Card | Title | Answer | Reason, in their words |\n|---|---|---|---|\n${rows.join("\n")}\n\n` +
+    `| Card | Answer | Reason, in their words | Title |\n|---|---|---|---|\n${rows.join("\n")}\n\n` +
     `Shown as: card in the chat, from the library connection (each answer saved as it was tapped)\n`;
   await lib.write(doneFile(id), body);
   if ((await lib.read(doneFile(id))) !== body) throw new Error("The finished round didn't save properly. Every answer is still saved on its own.");
