@@ -168,7 +168,7 @@ function render(){
   $("kkeep").textContent=un&&dead?un+(un===1?" answer isn't":" answers aren't")+" saved yet. Keep this open: it keeps trying.":un?"Saving…":n+" of "+C.length+" saved. You can stop and come back any time.";
   $("kkeep").className="foot"+(un&&dead?" err":"");
   if(over){
-    $("kstep").textContent=finished?"All "+C.length+" answers are saved. "+(told==="yes"?"Claude has been told. If a message is sitting in the message box, press Enter to send it.":"If Claude doesn't reply, type: my cards are done. Your answers are safe either way."):"Some answers aren't saved yet. Copy them so you have them, or keep this open while it tries again.";
+    $("kstep").textContent=finished?"All "+C.length+" answers are saved. "+(told==="yes"?"You can close this. If Claude asks whether this card can send it a message, that's only to say you're done. Either answer is fine.":"If Claude doesn't reply, type: my cards are done. Your answers are safe either way."):"Some answers aren't saved yet. Copy them so you have them, or keep this open while it tries again.";
     $("kall").style.display=finished?"none":"block";$("kcopy").style.display=finished?"none":"inline-block";$("kall").value=C.map(function(c,k){return c.id+": "+A[k].a+(A[k].w.trim()?" ("+A[k].w.trim()+")":"");}).join("\n");
   }
   size();
@@ -191,7 +191,7 @@ $("ksend").onclick=function(){
   finishing=true;render();if(unsaved())flush();else finish();
 };
 $("kback").onclick=function(){sentView=false;finished=false;finishing=false;show();};
-$("kask").onclick=function(){var s=$("ksaved");request("ui/message",{role:"user",content:[{type:"text",text:"I don't understand card "+C[i].id+" (\""+C[i].title+"\"). Can you explain it plainly, and note that its wording needs work?"}]},60000).then(function(r){s.textContent=r&&r.isError?"Type your question about this card in the chat.":"Your question is on its way. If it's in the message box, press Enter.";},function(){s.textContent="Type your question about this card in the chat.";});};
+$("kask").onclick=function(){var s=$("ksaved");request("ui/message",{role:"user",content:[{type:"text",text:"I don't understand card "+C[i].id+" (\""+C[i].title+"\"). Can you explain it plainly, and note that its wording needs work?"}]},60000).then(function(r){s.textContent=r&&r.isError?"Type your question about this card in the chat.":"If Claude asks whether this card can send it a message, choose Allow once to send your question.";},function(){s.textContent="Type your question about this card in the chat.";});};
 $("kcopy").onclick=function(){var t=$("kall"),b=this;function ok(){b.textContent="Copied ✓";setTimeout(function(){b.textContent="Copy my answers";},2500);}function old(){t.focus();t.select();var r=false;try{r=document.execCommand("copy");}catch(e){}if(r)ok();else b.textContent="Selected: now copy it";}if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t.value).then(ok,old);else old();};
 document.addEventListener("visibilitychange",function(){if(C.length&&unsaved())flush();});
 window.addEventListener("online",function(){if(C.length&&unsaved())flush();});
