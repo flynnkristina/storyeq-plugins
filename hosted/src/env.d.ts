@@ -22,6 +22,7 @@ interface Env {
   NOTES_FOLDER?: string; // where team notes go inside the private drive; default inbox/team
   USAGE_LOG?: string; // "drive" = log each tool call as its own file under usage-log/<date>/ in the private drive (src/usage-log.ts). Unset = off
   REVIEW_CARDS?: string; // "on" = the leader's address can show review cards in the chat and save each answer as it's tapped (src/review-cards.ts). Unset = off
+  REQUEST_TRACE?: string; // "on" = print each request's kind (never its contents) to the live log, for finding faults. Unset = off
   CARDS_BRAND?: string; // small label at the top right of the card; defaults to LIBRARY_NAME
 
   // Secrets
