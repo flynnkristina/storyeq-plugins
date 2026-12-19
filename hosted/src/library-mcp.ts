@@ -9,9 +9,10 @@ import { instructionsFor } from "./instructions";
 import { KINDS, LIMITS, sendNote, type NoteInput } from "./team-notes";
 import { startHereNotice, waitingLine, waitingTeamNotes } from "./waiting-notes";
 import { hideUsageLog, withUsage, type Defer } from "./usage-log";
+import { registerReviewCards } from "./review-cards-tools";
 import { myNotes, myNotesStatus, startHereReplies, teamNotesReader } from "./replies";
 
-export const VERSION = "0.9.0";
+export const VERSION = "0.10.0";
 
 const text = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }],
@@ -149,6 +150,8 @@ export function createServer(env: Env, role: RoleName, email: string, defer?: De
     );
     return server;
   }
+
+  if (role === "leader" && env.REVIEW_CARDS === "on") registerReviewCards(server, env, role, email, lib, defer);
 
   const evalbot = role === "evalbot";
   const where = evalbot

@@ -65,12 +65,18 @@ function build(env: Env): Built {
       resourceMetadata: { resource: resourceFor(env, role), authorization_servers: [issuer] },
       validateToken: (e) => (resource, token) => auth.validateToken(resource, token, e),
       handler: {
-        fetch(request: Request, e: Env, ctx: any) {
+        async fetch(request: Request, e: Env, ctx: any) {
           const email = (ctx.props as Props | undefined)?.email;
           if (!mayUse(e, role, email)) {
             return new Response("This account isn't allowed on this address.", { status: 403 });
           }
-          return mcp(request, e, ctx);
+          // While REQUEST_TRACE is "on", the live log shows the kind of each request and how it
+          // ended. Never arguments, file contents or who asked.
+          if (e.REQUEST_TRACE !== "on" || request.method !== "POST") return mcp(request, e, ctx);
+          const asked = request.clone().json().then(traceLine, () => "unreadable");
+          const reply = await mcp(request, e, ctx);
+          console.log(`mcp ${await asked} -> ${reply.status}`);
+          return reply;
         },
       },
     });
@@ -79,6 +85,17 @@ function build(env: Env): Built {
 
   built = { auth, resources };
   return built;
+}
+
+// The method, the tool name or ui:// address, and the client's name and format version.
+function traceLine(body: any): string {
+  const p = body?.params ?? {};
+  const meta = p._meta ?? {};
+  const what = typeof p.uri === "string" && p.uri.startsWith("ui://") ? p.uri : typeof p.name === "string" ? p.name : "";
+  const client = p.clientInfo ?? meta["io.modelcontextprotocol/clientInfo"];
+  const caps = p.capabilities ?? meta["io.modelcontextprotocol/clientCapabilities"];
+  const draws = caps ? ` draws-cards=${!!caps.extensions?.["io.modelcontextprotocol/ui"]}` : "";
+  return `${body?.method ?? "?"} ${what}`.trim().slice(0, 120) + (client?.name ? ` client=${String(client.name).slice(0, 40)}` : "") + draws;
 }
 
 export default {

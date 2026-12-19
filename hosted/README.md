@@ -182,3 +182,7 @@ The first version started from Cloudflare's
 [remote-mcp-cf-access](https://github.com/cloudflare/ai/tree/main/demos/remote-mcp-cf-access)
 demo (commit 34a8f4c), MIT licensed; the licence is in `src/LICENSE-cloudflare-starter`. Version
 0.2.0 replaced its sign-in code with the OAuth library's own helpers.
+
+## Review cards in the chat
+
+With `REVIEW_CARDS` set to `"on"`, the leader's address gets `show_review_cards`: it opens the newest open round in `private/cards/` as a card inside the chat. Each answer is saved to the answers drive as it's tapped (`answers/cards/<round>_card_<nn>.json`), so nothing depends on the message box. Pressing send writes the finished round to `answers/cards/<round>.md`. The loading and saving tools are for the card only, and Claude never gets the answers back from them. The team and eval bot addresses never have any of this.
